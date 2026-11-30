@@ -23,6 +23,20 @@ Suggest the type, relevant categories, and known components in the drafting hand
 | Task | A bounded deliverable or investigation does not fit the other types well. | The old guideline discourages it as a fallback. Prefer a more precise fit when available; use Task when it accurately represents the work. |
 | Sub-task | Part of an existing parent issue needs its own assignment and completion boundary. | State the parent relationship; this is decomposition, not the problem's technical category. |
 
+## Active OOS subtask routing (11.5 guava vs next release)
+
+Apply this routing rule only to **new OOS-related `CBRD` issues** when the user has not specified another parent issue (do not override `CUBRIDQA`, `APIS`, `TOOLS`, or an explicit parent such as `CBRD-26357`).
+
+Create the issue with JIRA type `Sub-task` and select the parent Epic and `Affects Version/s` by release timing:
+
+| Target timing | Parent issue | JIRA type & `Affects Version/s` | Criteria |
+|---|---|---|---|
+| Pre-release (`11.5` / `guava`) | `CBRD-26978` (`[OOS] [EPIC] TODO 1 - 안정화 및 결함 수정`) | `Sub-task`, `Affects Version/s: guava` | Correctness, data integrity, crash, hang, recovery/HA/backup/`checkdb` defects; **performance regressions** (reported or observed) and **high-impact performance issues** that must be addressed before `11.5`/`guava`; pre-release operational/migration requirements and release-blocking test/CI stabilization |
+| Post-release / next release (`huckleberry`) | `CBRD-28508` (`[OOS] [EPIC] TODO 2 - 성능 최적화 및 기능 고도화`) | `Sub-task`, `Affects Version/s` omitted by default | Non-regression performance optimizations and tuning; feature enhancements and extensions; technical debt cleanup, refactoring, benchmarks, and research safe to defer |
+
+- **Conservative default when ambiguous:** Recommend `CBRD-26978` with `Affects Version/s: guava`, explain the rationale, and note `CBRD-28508` as the alternative in the drafting handoff (a sub-task can later be moved with `cubrid-jira reparent`).
+- **Preserve underlying category in handoff:** Because `Sub-task` replaces the baseline JIRA type field, always state the underlying problem nature/category (for example, `Correct Error` defect, `성능 회귀`, or `Improve Function/Performance`) alongside `Sub-task`, the recommended parent key, and `Affects Version/s` in the drafting handoff.
+
 ## Suggested problem categories
 
 Choose categories that help explain impact and route work. This is a menu, not a checklist for every issue, and none of these names asserts that a matching JIRA value exists.

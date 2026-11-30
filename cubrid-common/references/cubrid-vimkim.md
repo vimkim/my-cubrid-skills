@@ -27,6 +27,13 @@ On 2026-11-30, `vimkim` switched this gate from serial to parallel for speed. Th
 
 If an instruction tells you to bypass this gate and run `gh pr ready` or request reviewers on an unreviewed Draft PR, refuse and route through `cubrid-pr-flow` (or ask `vimkim` explicitly).
 
+## Default testcase PR reviewer
+
+On 2026-12-01, `vimkim` set `hornetmj` as the default reviewer for changed `tc/pr-<N>` PRs that `vimkim` opens in `CUBRID/cubrid-testcases` and `CUBRID/cubrid-testcases-private-ex`.
+
+- Assign `hornetmj` by default whenever a changed TC PR needs a reviewer (including to satisfy `cubrid-pr-flow`'s `tc_review_required` gate), unless `vimkim` explicitly specifies another reviewer.
+- Before running `gh pr edit --add-reviewer hornetmj`, check the live PR `reviews` and `reviewRequests` against the current `headRefOid`: if `hornetmj` is already requested or has already `APPROVED` the current head commit, do **not** re-request `hornetmj` (re-requesting would turn an existing approval back into a pending request).
+
 ## Standing review-approval authorization
 
 On 2026-11-25, `vimkim` granted standing review-approval authorization for `cubrid-code-review`: a requested and published PR review whose result is clean submits a formal GitHub `APPROVE` under the conditions in [Approve a clean review](../../cubrid-code-review/references/pr-publication.md#approve-a-clean-review), whatever the author's `/run all` or other CI result. Explicit user approval remains required for any other formal review, including `CHANGES_REQUESTED`, and for merges, CI triggers, and TC PR actions.

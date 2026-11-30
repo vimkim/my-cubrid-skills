@@ -12,6 +12,13 @@ CHECKER = Path(__file__).resolve().parents[1] / "scripts" / "cubrid-pr-approval-
 PULL = "repos/CUBRID/cubrid/pulls/1"
 EVENTS = "repos/CUBRID/cubrid/issues/1/events"
 TEAM_MEMBERS = "orgs/CUBRID/teams/dev/members"
+DEV2_MEMBERS = "orgs/CUBRID/teams/dev2/members"
+# Every reviewer in the scenarios below that predate the Dev2 scope is a Dev2 member, so they
+# keep checking the original all-enlisted-reviewers rules.
+DEFAULT_DEV2 = [[{"login": login} for login in (
+    "dismissed", "changes", "commented", "pending", "rerequested", "team-approved", "team-missing",
+    "Reviewer", "stale", "nocommit", "vimkim", "kept", "peer",
+)]]
 
 
 def user(login, kind="User"):
@@ -41,11 +48,13 @@ def review(login, state, day=2, commit_id=None):
 
 class ApprovalCheckTests(unittest.TestCase):
     def run_checker(self, responses, extra_args=()):
+        self.calls = []
         endpoints = {
             PULL: {"user": user("Author")},
             f"{PULL}/reviews": [[]],
             f"{PULL}/requested_reviewers": {"users": [], "teams": []},
             EVENTS: [[]],
+            DEV2_MEMBERS: DEFAULT_DEV2,
             **responses,
         }
 
@@ -54,10 +63,12 @@ class ApprovalCheckTests(unittest.TestCase):
             endpoint = command[6]
             expected_options = (
                 ["--paginate", "--slurp"]
-                if endpoint in (f"{PULL}/reviews", EVENTS, TEAM_MEMBERS)
+                if endpoint in (f"{PULL}/reviews", EVENTS, TEAM_MEMBERS, DEV2_MEMBERS)
+                or endpoint.endswith("/members")
                 else []
             )
             self.assertEqual(command[7:], expected_options)
+            self.calls.append(endpoint)
             response = endpoints[endpoint]
             if isinstance(response, str):
                 return subprocess.CompletedProcess(command, 1, "", response)
@@ -245,3 +256,79 @@ class ApprovalCheckTests(unittest.TestCase):
             extra_args=["--exclude", "vimkim", "--exclude", "PEER"],
         )
         self.assertEqual((status, lines, error), (0, ["CUBRID/cubrid#1", "kept APPROVED", "PASS"], ""))
+
+
+class Dev2ScopeTests(unittest.TestCase):
+    """Only enlisted CUBRID/dev2 members gate the merge; other reviewers are listed as optional."""
+
+    run_checker = ApprovalCheckTests.run_checker
+
+    ROSTER = [[user("hornetmj"), user("InChiJun")]]
+
+    def scenario(self, reviews, extra_args=(), roster=None, pending=("beyondykk9",)):
+        return self.run_checker({
+            EVENTS: [[request(1, login="beyondykk9"), request(2, login="hornetmj")]],
+            f"{PULL}/requested_reviewers": {"users": [user(login) for login in pending], "teams": []},
+            f"{PULL}/reviews": [reviews],
+            DEV2_MEMBERS: self.ROSTER if roster is None else roster,
+        }, extra_args)
+
+    def test_pending_reviewer_outside_dev2_does_not_block(self):
+        status, lines, error = self.scenario([review("hornetmj", "APPROVED")])
+        self.assertEqual((status, error), (0, ""))
+        self.assertEqual(lines, [
+            "CUBRID/cubrid#1",
+            "hornetmj APPROVED",
+            "beyondykk9 no review (pending request) [optional: not in CUBRID/dev2]",
+            "PASS",
+        ])
+
+    def test_dev2_reviewer_still_has_to_approve(self):
+        status, lines, _error = self.scenario([review("beyondykk9", "APPROVED")], pending=())
+        self.assertEqual(status, 1)
+        self.assertEqual(lines, [
+            "CUBRID/cubrid#1",
+            "hornetmj no review",
+            "beyondykk9 APPROVED [optional: not in CUBRID/dev2]",
+            "BLOCKED",
+        ])
+
+    def test_changes_requested_outside_dev2_still_blocks(self):
+        status, lines, _error = self.scenario(
+            [review("hornetmj", "APPROVED"), review("beyondykk9", "CHANGES_REQUESTED")], pending=())
+        self.assertEqual(status, 1)
+        self.assertEqual(lines, ["CUBRID/cubrid#1", "beyondykk9 CHANGES_REQUESTED", "hornetmj APPROVED", "BLOCKED"])
+
+    def test_only_reviewers_outside_dev2_block_as_no_enlisted_reviewers(self):
+        status, lines, _error = self.scenario([review("hornetmj", "APPROVED")], roster=[[user("someone")]])
+        self.assertEqual(status, 1)
+        self.assertEqual(lines[-2:], ["No enlisted reviewers", "BLOCKED"])
+        self.assertTrue(all("[optional: not in CUBRID/dev2]" in line for line in lines[1:-2]), lines)
+
+    def test_all_reviewers_restores_the_unscoped_gate_without_reading_the_roster(self):
+        status, lines, _error = self.scenario([review("hornetmj", "APPROVED")], ["--all-reviewers"])
+        self.assertEqual(status, 1)
+        self.assertEqual(lines, [
+            "CUBRID/cubrid#1", "beyondykk9 no review (pending request)", "hornetmj APPROVED", "BLOCKED",
+        ])
+        self.assertNotIn(DEV2_MEMBERS, self.calls)
+
+    def test_required_team_names_another_roster(self):
+        status, lines, _error = self.run_checker({
+            EVENTS: [[request(1, login="beyondykk9"), request(2, login="hornetmj")]],
+            f"{PULL}/reviews": [[review("beyondykk9", "APPROVED")]],
+            "orgs/CUBRID/teams/dev3/members": [[user("beyondykk9")]],
+        }, ["--required-team", "dev3"])
+        self.assertEqual(status, 0)
+        self.assertEqual(lines, [
+            "CUBRID/cubrid#1", "beyondykk9 APPROVED", "hornetmj no review [optional: not in CUBRID/dev3]", "PASS",
+        ])
+
+    def test_unreadable_dev2_roster_fails_closed(self):
+        status, lines, error = self.scenario([review("hornetmj", "APPROVED")], roster="HTTP 403")
+        self.assertEqual((status, lines), (2, []))
+        self.assertIn("orgs/CUBRID/teams/dev2/members: HTTP 403", error)
+
+    def test_no_enlisted_reviewer_skips_the_roster(self):
+        self.run_checker({})
+        self.assertNotIn(DEV2_MEMBERS, self.calls)

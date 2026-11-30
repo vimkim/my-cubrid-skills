@@ -42,3 +42,9 @@ On 2026-11-25, `vimkim` limited final engine PR merges (and their linked `tc/pr-
 Treat that issue as awaiting implementer assignment. Do not count it as an implementation commitment for either vimkim or hornetmj, or infer permission to reassign it. Explicit user instructions can authorize investigation or implementation while that assignment remains undecided.
 
 Before recommending work from an issue's assignee, recheck the live issue and any explicit assignment decision. Keep the assignee field unchanged unless the user authorizes an update.
+
+## JIRA version field permissions
+
+`vimkim` does not have permission to set, modify, or clear `Planned Version(s)` (`customfield_210441`). Per company policy, only triage (`cubrid todo` or team lead `hornetmj`) may touch `Planned Version(s)`.
+
+During issue creation, updates, and transitions, set only `Affects Version/s` (`versions` via `--affects-version`, using `guava` for `11.5`/`develop`), plus `Fix Version/s` (`fixVersions` via `--fix-version`) when resolving via `Check in fix`.

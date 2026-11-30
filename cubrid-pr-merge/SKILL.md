@@ -68,23 +68,23 @@ Run the plan again with every message:
 pr-final-merge-handoff plan --pr "$PR" --message engine="$ENGINE_FILE" --message cubrid-testcases="$TC_FILE"
 ```
 
-Pass only the keys from step 2. Require `ready` with no blockers and an empty `review_threads`. Show the user, in this order:
+Pass only the keys from step 2. Require `ready` with no blockers and an empty `review_threads`. Record the `fingerprint` line as `$FINGERPRINT`. It digests what the confirmation covers: each pull's head and action, every squash message, and the waivers. Show the user, in this order:
 
 1. The approval checker output for every PR.
 2. Each squash message exactly as it will land, labeled with its repository and PR number.
 3. The steps: each TC merge, each TC close (0 changed files), the `TC Merge Gate / Check TC PRs` rerun, and the engine merge.
 
-Ask the user to confirm. When the user asks for a change, edit the file, run `lint-message` and the plan again, and show the changed message before asking again. The confirmation covers the messages and steps shown; a changed engine head, TC content, approval, or blocker needs a new plan and a new confirmation.
+Ask the user to confirm. When the user asks for a change, edit the file, run `lint-message` and the plan again, and show the changed message and the new `$FINGERPRINT` before asking again. The confirmation covers the messages and steps shown; a changed engine head, TC content, approval, or blocker needs a new plan and a new confirmation.
 
 ## 5. Execute
 
 After the user confirms, run once:
 
 ```bash
-pr-final-merge-handoff execute --pr "$PR" --yes --message engine="$ENGINE_FILE" --message cubrid-testcases="$TC_FILE"
+pr-final-merge-handoff execute --pr "$PR" --yes --expect-fingerprint "$FINGERPRINT" --message engine="$ENGINE_FILE" --message cubrid-testcases="$TC_FILE"
 ```
 
-Use the same `--message` and `--waive-reviewer` arguments as the confirmed plan. The tool reruns the approval checker before each change, merges with the confirmed title and body, waits for a passing gate rerun, and stops on any change since the plan.
+Use the same `--message` and `--waive-reviewer` arguments as the confirmed plan. The confirmation can come long after the plan, so `execute` inspects all three repositories again first and stops before any GitHub change when the handoff is not `ready` (for example, a TC PR that now conflicts) or its fingerprint differs from `$FINGERPRINT` (a push, a message edit, or a waiver change after confirmation). Either stop goes back to step 4 for a new plan and a new confirmation. Other PRs landing on a target branch do not change the fingerprint; each merge instead requires live mergeability. During execution, the tool reruns the approval checker before each change, merges with the confirmed title and body, waits for a passing gate rerun, and stops when a pull changes or becomes unmergeable.
 
 ## 6. Report
 

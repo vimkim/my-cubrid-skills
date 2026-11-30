@@ -15,7 +15,7 @@ The handoff covers only an engine PR that the current user (the `gh api user` lo
 
 ## 1. Load the policy
 
-Read [Workflow policy](../cubrid-common/SKILL.md#workflow-policy), [Testcase lifecycle](../cubrid-common/references/testcase-lifecycle.md#complete-one-final-merge-handoff), and [Squash commit message convention](../cubrid-common/references/squash-message.md). Require `pr-final-merge-handoff` with the `lint-message` subcommand (`pr-final-merge-handoff lint-message --help`). If it is missing, stop and tell the user to run `just sync` in `~/gh/my-cubrid-workflow/automations/pr-final-merge-handoff`.
+Read [Workflow policy](../cubrid-common/SKILL.md#workflow-policy), [Testcase lifecycle](../cubrid-common/references/testcase-lifecycle.md#complete-one-final-merge-handoff), and [Squash commit message convention](../cubrid-common/references/squash-message.md). Require `pr-final-merge-handoff` with the `lint-message` subcommand (`pr-final-merge-handoff lint-message --help`) and verify the installed CLI matches the local checkout via `pr-final-merge-handoff install-check`. If missing or stale, stop and tell the user to run `just sync` in `~/gh/my-cubrid-workflow/automations/pr-final-merge-handoff`.
 
 ## 2. Inspect the handoff
 
@@ -96,4 +96,4 @@ Then show the cleanup preview:
 pr-final-merge-handoff cleanup --pr "$PR" --jira-resolve-fixed
 ```
 
-It walks each ticket to `Resolved` (`Fixed`) per the `cubrid-jira` skill's "Resolve an issue after its fix merges" workflow. Apply it (`--apply`, `--jira-comment`) only when the user asks.
+It walks each ticket to `Resolved` (`Fixed`) per the `cubrid-jira` skill's "Resolve an issue after its fix merges" workflow: it derives `guava` for `develop` PRs and accepts `--fix-version VERSION` for other base branches (for tickets lacking `Fix Version/s`). Multi-ticket work-tracker items are held in `tracker_candidates` for manual review by default, and `--exclude-tracker ID` keeps a matched item open. Apply it (`--apply`, `--jira-comment`) only when the user asks.

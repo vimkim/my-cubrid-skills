@@ -64,7 +64,7 @@ Reference catalog for `cubrid-disk-cleanup` on `dev2` (`/home/vimkim`).
 
 3. **Active Daemons, Bots, and Agents**
    - Always check live `/proc` before removing `node_modules`, `.venv`, `.cache/ms-playwright`, `~/.hermes`, `~/.local/share/*-bot`, or `~/temp/*`:
-     - Bots and automation: `cubrid-teams-dev2bot`, `vimkim-bot`, `my-cubrid-pr-review`, `teams-reader`, `cubrid-ci-shell-queue-website`, `hermes`.
+     - Bots and automation: `cubrid-teams-dev2bot`, `vimkim-bot`, `my-cubrid-pr-review`, `teams-reader`, `hermes`.
      - Playwright browser cache: check which `chromium-*` version is actively executed, and keep `~/.cache/ms-playwright`.
      - Idle `cub_master`: a lingering `cub_master` daemon keeps its `.cub/install/<name>` prefix and CWD active. Check `/proc` and stop cleanly (`cubrid master stop` with `stdin=DEVNULL` per `CBRD-27443`) only when authorized to remove that experiment.
      - Zombie `(deleted)` daemons: processes whose `exe` already says `(deleted)` (e.g., `cub_master (deleted)`) hold memory, not directory locks, until restarted or stopped.

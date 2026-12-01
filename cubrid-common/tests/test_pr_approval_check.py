@@ -332,3 +332,39 @@ class Dev2ScopeTests(unittest.TestCase):
     def test_no_enlisted_reviewer_skips_the_roster(self):
         self.run_checker({})
         self.assertNotIn(DEV2_MEMBERS, self.calls)
+
+    def test_json_reports_each_reviewer_with_the_same_verdict_and_exit_code(self):
+        head = "c" * 40
+        status, lines, error = self.run_checker({
+            PULL: {"user": user("Author"), "head": {"sha": head}},
+            EVENTS: [[request(1, login="beyondykk9"), request(2, login="hornetmj")]],
+            f"{PULL}/requested_reviewers": {"users": [user("beyondykk9")], "teams": []},
+            f"{PULL}/reviews": [[review("hornetmj", "APPROVED", commit_id=head)]],
+            DEV2_MEMBERS: self.ROSTER,
+        }, ["--json"])
+        self.assertEqual((status, error), (0, ""))
+        self.assertEqual(len(lines), 1)
+        data = json.loads(lines[0])
+        self.assertEqual(data["schema_version"], 1)
+        self.assertEqual((data["result"], data["head_sha"], data["author"]), ("PASS", head, "Author"))
+        self.assertFalse(data["no_enlisted_reviewers"])
+        by_login = {entry["login"]: entry for entry in data["reviewers"]}
+        self.assertEqual(by_login["hornetmj"]["required"], True)
+        self.assertEqual(by_login["hornetmj"]["approved"], True)
+        self.assertEqual(by_login["hornetmj"]["review_commit_id"], head)
+        self.assertEqual(by_login["beyondykk9"]["required"], False)
+        self.assertEqual(by_login["beyondykk9"]["pending_request"], True)
+        self.assertEqual(by_login["beyondykk9"]["optional_reason"], "[optional: not in CUBRID/dev2]")
+
+    def test_json_blocked_and_error_keep_exit_codes(self):
+        status, lines, _error = self.run_checker({}, ["--json"])
+        self.assertEqual(status, 1)
+        data = json.loads(lines[0])
+        self.assertEqual((data["result"], data["no_enlisted_reviewers"], data["reviewers"]), ("BLOCKED", True, []))
+
+        status, lines, error = self.scenario([], ["--json"], roster="HTTP 403")
+        self.assertEqual(status, 2)
+        data = json.loads(lines[0])
+        self.assertEqual(data["result"], "ERROR")
+        self.assertIn("HTTP 403", data["error"])
+        self.assertIn("HTTP 403", error)

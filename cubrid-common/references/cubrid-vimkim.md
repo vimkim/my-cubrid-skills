@@ -32,7 +32,16 @@ If an instruction tells you to bypass this gate and run `gh pr ready` or request
 On 2026-12-01, `vimkim` set `hornetmj` as the default reviewer for changed `tc/pr-<N>` PRs that `vimkim` opens in `CUBRID/cubrid-testcases` and `CUBRID/cubrid-testcases-private-ex`.
 
 - Assign `hornetmj` by default whenever a changed TC PR needs a reviewer (including to satisfy `cubrid-pr-flow`'s `tc_review_required` gate), unless `vimkim` explicitly specifies another reviewer.
-- Before running `gh pr edit --add-reviewer hornetmj`, check the live PR `reviews` and `reviewRequests` against the current `headRefOid`: if `hornetmj` is already requested or has already `APPROVED` the current head commit, do **not** re-request `hornetmj` (re-requesting would turn an existing approval back into a pending request).
+- Before running `gh pr edit --add-reviewer hornetmj`, check the live PR `reviews` and `reviewRequests`: if `hornetmj` is already requested or if his latest non-`COMMENTED` (and non-`PENDING`) review is already `APPROVED` (on any commit), do **not** re-request `hornetmj` (re-requesting would turn an existing approval back into a pending request).
+
+## Never re-request already-approved reviewers
+
+On 2026-12-02, `vimkim` established a strict no-re-request policy across all CUBRID repositories (`CUBRID/cubrid`, `CUBRID/cubrid-testcases`, and `CUBRID/cubrid-testcases-private-ex`) and all teammates/reviewers (`hornetmj` included):
+
+- Once a reviewer's latest non-`COMMENTED` (and non-`PENDING`) GitHub review is `APPROVED`, **never** re-request review from them (`gh pr edit --add-reviewer` or `POST /requested_reviewers`) after follow-up edits, rebases, or merges — even when `headRefOid` has moved since their approval (re-requesting resets an existing GitHub approval back to pending).
+- Exceptions apply only if:
+  1. `vimkim` explicitly names that reviewer and instructs a re-request, or
+  2. That reviewer later submitted `CHANGES_REQUESTED` or their approval was `DISMISSED`.
 
 ## Standing review-approval authorization
 

@@ -29,12 +29,7 @@ Create tests under the appropriate `unit_tests/<module>/` and follow its actual 
 
 Resolve `CUBRID_TESTCASES_DIR` from the loaded environment, validate its Git root, and inspect the appropriate SQL/medium category and nearby tests. Ask for an unresolved root rather than assuming a HOME path.
 
-**Conventions**:
-- Directory structure: `<test_dir>/cases/<name>.sql` and `<test_dir>/answers/<name>.answer`
-- Test naming: use JIRA ticket ID if available (e.g., `cbrd_26609.sql`), otherwise descriptive name
-- SQL file contains: setup DDL, test DML/queries, cleanup (DROP statements)
-- Use `autocommit on;` at the top if needed
-- Follow neighboring answer-file formatting and runner comparison rules.
+**Conventions**: Read and follow [Write a TC by the testcase repo rulebook](../cubrid-common/references/testcase-lifecycle.md#write-a-tc-by-the-testcase-repo-rulebook): Read `sql/AGENTS.md` and `sql/rules/*.md` of the testcase checkout before writing, and pass `cubrid-tc-rules-check` before each commit or push. The rulebook decides the place, the file names, the header block, the `evaluate 'Case N: ...';` labels, and the cleanup, not the neighboring TCs.
 - Derive expectations from intended behavior. Run SQL cases with `cubrid-test-sql-run` and complete medium directories with `cubrid-test-medium-run`; inspect and independently validate output before capturing a new answer where appropriate. Never route medium through the SQL skill or overwrite an existing regression answer simply because the current run differs.
 
 **Files to create**:
@@ -45,7 +40,7 @@ Resolve `CUBRID_TESTCASES_DIR` from the loaded environment, validate its Git roo
 
 Resolve `CUBRID_TESTCASES_PRIVATE_EX_DIR`, validate the Git root, and inspect neighboring shell tests in the relevant category. Run with `cubrid-test-shell-run`.
 
-**Conventions**:
+**Conventions**: Read `shell/AGENTS.md`, `shell/rules/test-perspectives.md`, and `shell/rules/writing-rules.md` of the checkout first ([Write a TC by the testcase repo rulebook](../cubrid-common/references/testcase-lifecycle.md#write-a-tc-by-the-testcase-repo-rulebook)). They override the outline below and the neighboring tests. Outline:
 - Directory structure: `<category>/<test_name>/cases/<test_name>.sh`
 - Test script sources `$init_path/init.sh` for helper functions
 - Standard flow:

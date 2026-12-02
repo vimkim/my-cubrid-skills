@@ -1,6 +1,6 @@
 ---
 name: cubrid-common
-description: Shared CUBRID workflow policy, user context, and helpers for worktrees, focused native testkit, PR metadata, build presets, remotes, and shared links. Use before interpreting issue assignments or recommending PR, CI, TC-only PR, or testcase integration actions, and when maintaining skills that depend on common checks. This is a shared dependency rather than a standalone workflow.
+description: Shared CUBRID workflow policy, user context, and helpers for worktrees, focused native testkit, PR metadata, build presets, remotes, testcase rulebook checks, and shared links. Use before interpreting issue assignments, writing or changing a testcase, or recommending PR, CI, TC-only PR, or testcase integration actions, and when maintaining skills that depend on common checks. This is a shared dependency rather than a standalone workflow.
 ---
 
 # CUBRID Common Helpers
@@ -15,7 +15,7 @@ On entering this workflow policy, establish the current user's identity once per
 
 When the user is `vimkim`, read [vimkim's CUBRID context](references/cubrid-vimkim.md). For another or unknown user, continue with shared policy and that user's instructions without loading this profile.
 
-Before recommending or performing PR, CI, TC-only PR, or testcase integration actions, read [Testcase lifecycle](references/testcase-lifecycle.md). Before reporting merge readiness, requesting merge permission, or merging a GitHub PR, apply the [PR approval gate](#pr-approval-gate). Write every squash commit message by the [Squash commit message convention](references/squash-message.md). Final engine PR merges (and their linked `tc/pr-<N>` PRs) run only through the user-invoked `/cubrid-pr-merge <PR>` skill (`pr-final-merge-handoff`): outside `/cubrid-pr-merge`, direct the user to run `/cubrid-pr-merge <PR>` once `pr-final-merge-handoff plan --pr <PR> --json` reports `data.review_ready: true` (no blockers other than squash messages, covering engine and changed TC PR reviews) rather than proposing manual close/merge steps or running `gh pr merge` directly.
+Before recommending or performing PR, CI, TC-only PR, or testcase integration actions, or before writing or changing a testcase, read [Testcase lifecycle](references/testcase-lifecycle.md). A new or changed TC follows its repository rulebook and passes `scripts/cubrid-tc-rules-check` ([Write a TC by the testcase repo rulebook](references/testcase-lifecycle.md#write-a-tc-by-the-testcase-repo-rulebook)). Before reporting merge readiness, requesting merge permission, or merging a GitHub PR, apply the [PR approval gate](#pr-approval-gate). Write every squash commit message by the [Squash commit message convention](references/squash-message.md). Final engine PR merges (and their linked `tc/pr-<N>` PRs) run only through the user-invoked `/cubrid-pr-merge <PR>` skill (`pr-final-merge-handoff`): outside `/cubrid-pr-merge`, direct the user to run `/cubrid-pr-merge <PR>` once `pr-final-merge-handoff plan --pr <PR> --json` reports `data.review_ready: true` (no blockers other than squash messages, covering engine and changed TC PR reviews) rather than proposing manual close/merge steps or running `gh pr merge` directly.
 
 ### Dev2 team membership
 

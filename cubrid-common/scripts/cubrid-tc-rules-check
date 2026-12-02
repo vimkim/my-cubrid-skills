@@ -1,0 +1,919 @@
+#!/usr/bin/env python3
+"""Check the SQL TCs that a CUBRID testcase branch adds or changes against the testcase repo rulebook.
+
+The rulebook is `sql/rules/writing-rules.md` and `sql/AGENTS.md` of CUBRID/cubrid-testcases. This checker covers
+only the rules that a program can decide (format, numbering, file pairs, encoding, the labels in the answer file).
+It says that a TC has the right form. It does not say that the TC is right: label truth, the bug path, placement by
+Jira fields, file splitting, and known wrong results stay with the self-review and the human reviewer.
+
+Scope: `git diff --name-status --no-renames <merge-base(base, branch)>..<branch>`. A `sql/**/cases/*.sql` file
+with status A (new TC) or M (changed TC, writing-rules "Changing an existing TC") gets every check. An answer
+file changed without its `.sql` file is out of scope. Files of other suites (shell, medium, ...) print as
+skipped: the checker has no rules for them yet.
+
+Exit codes: 0 no error (warnings print), 1 at least one error (or a warning with --strict), 2 usage, git, or
+repository error. --json prints one object on stdout with the same exit codes.
+
+This file reads git objects only (git show, git diff, git log). It never checks out, writes, or pushes. --fetch
+updates the remote-tracking refs of the base and the branch before the check.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+
+SCHEMA_VERSION = 1
+
+# The rulebook revision that these checks were written against. A newer rulebook on the base branch prints a
+# warning so that the checker gets synced (git log -1 origin/develop -- sql/rules/writing-rules.md).
+RULEBOOK_PATH = "sql/rules/writing-rules.md"
+RULEBOOK_SYNC_COMMIT = "ebe52dcbb8d1e97ffe68316ce8d92baf75c9c377"
+RULEBOOK_SYNC_BLOB = "176a848a93dc1a9a8ad5d728416e309c0e0abdec"
+
+RULES_URL = "sql/rules/writing-rules.md"
+R_PLACE = f"{RULES_URL}#place-and-files"
+R_HEADER = f"{RULES_URL}#header-and-labels"
+R_STMT = f"{RULES_URL}#statements-and-comments"
+R_PLAN = f"{RULES_URL}#plans-and-traces"
+R_ANSWER = f"{RULES_URL}#answer-files"
+R_CHANGE = f"{RULES_URL}#changing-an-existing-tc"
+R_PR = "sql/AGENTS.md#the-pr"
+R_CHECKER = "cubrid-tc-rules-check#rulebook-sync"
+
+CASES_SQL_RE = re.compile(r"^sql/(?:.+/)?cases/[^/]+\.sql$")
+IN_CASES_OR_ANSWERS_RE = re.compile(r"^sql/(?:.+/)?(cases|answers)/[^/]+$")
+ALLOWED_CASE_FILE_RE = re.compile(r"\.(sql|queryPlan)$")
+ALLOWED_ANSWER_FILE_RE = re.compile(r"\.answer(_[A-Za-z0-9]+)*$")  # .answer_cci, .answer_D_utf8_C_utf8_bin
+HA_DIFF_RE = re.compile(r"\.master\.slave1\.diff_1$")
+ISSUE_DIR_RE = re.compile(r"^sql/_13_issues/_\d{2}_[12]h/cases/[^/]+\.sql$")
+CODENAME_DIR_RE = re.compile(r"^sql/_(3[1-9]|[4-9]\d)_[a-z0-9_]+/(?:[^/]+/)*cases/[^/]+\.sql$")
+NUMBERED_SPLIT_RE = re.compile(r"^cbrd_\d+_\d+$")
+
+ISSUE_KEY_RE = re.compile(r"\bCBRD-\d+\b")
+COVERAGE_RE = re.compile(r"^\s*Coverage\s*:", re.IGNORECASE)
+COVERAGE_CASE_RE = re.compile(r"^\s*Case\s+(\d+)\s*:\s*(.*)$")
+KNOWN_WRONG_RE = re.compile(r"known wrong result", re.IGNORECASE)
+EVALUATE_RE = re.compile(r"^\s*evaluate\s+'((?:[^']|'')*)'\s*;\s*$", re.IGNORECASE)
+EVALUATE_BACKSLASH_RE = re.compile(r"^\s*evaluate\s+'((?:[^'\\]|''|\\.)*)'\s*;\s*$", re.IGNORECASE)
+BACKSLASH_SET_RE = re.compile(
+    r"^\s*set\s+system\s+parameters\b.*\bno_backslash_escapes\s*=\s*(no|yes|default)\b", re.IGNORECASE
+)
+BACKSLASH_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "Z": "\x1a", "%": "\\%", "_": "\\_"}
+COVERAGE_RANGE_RE = re.compile(r"^\s*Case\s+\d+\s*-\s*\d+\s*:")
+COVERAGE_ITEM_RE = re.compile(r"^\s*(?:-\s*)?(?:\d+[.):]?\s+-?|Case\s+[A-Za-z]\b)")
+EVALUATE_ANY_RE = re.compile(r"^\s*evaluate\b", re.IGNORECASE)
+LABEL_RE = re.compile(r"^Case (\d+): \S")
+LABEL_LIKE_RE = re.compile(r"^\s*case\b", re.IGNORECASE)
+ANSWER_LABEL_RE = re.compile(r"^Case \d+:")
+
+CONTROL_WORDS_RE = re.compile(r"\b(autocommit|holdcas|server-message)\s+(on|off)", re.IGNORECASE)
+CONTROL_LINES = {
+    "autocommit off;": ("autocommit", "off"),
+    "autocommit on;": ("autocommit", "on"),
+    "--+ holdcas on;": ("holdcas", "on"),
+    "--+ holdcas off;": ("holdcas", "off"),
+    "--+ server-message on": ("server-message", "on"),
+    "--+ server-message off": ("server-message", "off"),
+}
+PLAN_DIRECTIVES = {"--@queryplan", "--@fullplan", "--@joingraph"}
+PLAN_LIKE_RE = re.compile(r"^--\s*\+?\s*@?\s*(queryplan|fullplan|joingraph)\b", re.IGNORECASE)
+EXPECTED_VALUE_COMMENT_RE = re.compile(
+    r"\b(expect(?:s|ed)?|returns?|prints?|fails?|rejected|succeeds?|result\s*[:=])\b", re.IGNORECASE
+)
+PROC_START_RE = re.compile(r"^\s*create\s+(?:or\s+replace\s+)?(procedure|function|trigger)\b", re.IGNORECASE)
+PROC_END_RE = re.compile(r"^\s*end(?:\s+(\w+))?\s*;\s*$", re.IGNORECASE)
+COMMIT_SUBJECT_RE = re.compile(r"^(Add sql testcase for |Revise testcase for )")
+
+
+class CheckError(Exception):
+    """A usage, git, or repository error (exit 2)."""
+
+
+@dataclass
+class Finding:
+    severity: str  # error | warning | waived
+    path: str
+    line: int
+    rule: str
+    code: str
+    message: str
+
+    def as_dict(self) -> dict:
+        return {
+            "severity": self.severity,
+            "path": self.path,
+            "line": self.line,
+            "rule": self.rule,
+            "code": self.code,
+            "message": self.message,
+        }
+
+
+@dataclass
+class Report:
+    findings: list[Finding] = field(default_factory=list)
+
+    def add(self, severity: str, path: str, line: int, rule: str, code: str, message: str) -> None:
+        self.findings.append(Finding(severity, path, line, rule, code, message))
+
+    def error(self, path: str, line: int, rule: str, code: str, message: str) -> None:
+        self.add("error", path, line, rule, code, message)
+
+    def warn(self, path: str, line: int, rule: str, code: str, message: str) -> None:
+        self.add("warning", path, line, rule, code, message)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# git access
+
+
+class Git:
+    def __init__(self, repo: str):
+        self.repo = repo
+
+    def run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+        try:
+            proc = subprocess.run(
+                ["git", "-C", self.repo, *args],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+        except OSError as exc:
+            raise CheckError(f"cannot run git: {exc}") from exc
+        if check and proc.returncode != 0:
+            detail = proc.stderr.decode("utf-8", "replace").strip()
+            raise CheckError(f"git {' '.join(args)} exited {proc.returncode}: {detail}")
+        return proc
+
+    def text(self, *args: str) -> str:
+        return self.run(*args).stdout.decode("utf-8", "replace")
+
+    def rev(self, ref: str) -> str | None:
+        proc = self.run("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False)
+        if proc.returncode != 0:
+            return None
+        return proc.stdout.decode().strip()
+
+    def blob(self, rev: str, path: str) -> bytes | None:
+        proc = self.run("cat-file", "blob", f"{rev}:{path}", check=False)
+        if proc.returncode != 0:
+            return None
+        return proc.stdout
+
+    def blob_id(self, rev: str, path: str) -> str | None:
+        proc = self.run("rev-parse", "--verify", "--quiet", f"{rev}:{path}", check=False)
+        if proc.returncode != 0:
+            return None
+        return proc.stdout.decode().strip()
+
+
+def resolve_branch(git: Git, branch: str) -> tuple[str, str]:
+    """Return (ref name used, sha). A bare tc/pr-N falls back to origin/tc/pr-N."""
+    candidates = [branch]
+    if not branch.startswith(("origin/", "refs/")):
+        candidates.append(f"origin/{branch}")
+    for ref in candidates:
+        sha = git.rev(ref)
+        if sha:
+            return ref, sha
+    raise CheckError(f"branch {branch!r} not found in {git.repo} (tried {', '.join(candidates)})")
+
+
+def fetch_refs(git: Git, base: str, branch: str) -> None:
+    for ref in (base, branch):
+        name = ref[len("origin/"):] if ref.startswith("origin/") else ref
+        if re.fullmatch(r"[0-9a-f]{7,40}", name):
+            continue
+        git.run("fetch", "--quiet", "origin", f"+refs/heads/{name}:refs/remotes/origin/{name}")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# .sql lexing
+
+
+@dataclass
+class LineInfo:
+    number: int
+    raw: str
+    stripped: str
+    dash_comment: bool  # the whole line is a `--` line that CTP drops (or a control/plan line)
+    block_text: str  # text of this line that lies inside a /* */ comment
+    in_block_at_end: bool
+    code_text: str  # text outside comments and string literals
+    in_string_at_end: bool
+    comment_after_semicolon: bool = False  # a `--` or /* comment starts after a `;` of this line
+    code_after_semicolon: bool = False  # another statement starts after a `;` of this line
+    backslash: bool = False  # no_backslash_escapes=no is in effect on this line
+
+
+def lex_sql(text: str) -> list[LineInfo]:
+    """Split a .sql file into lines and mark comments and string literals the way CTP reads the file.
+
+    From the line after `set system parameters 'no_backslash_escapes=no'` until it is set back to yes or default,
+    a backslash escapes the next character in a literal.
+    """
+    infos: list[LineInfo] = []
+    in_block = False
+    in_string = False
+    backslash = False
+    for number, raw in enumerate(text.split("\n"), start=1):
+        stripped = raw.strip()
+        if not in_block and not in_string and stripped.startswith("--"):
+            infos.append(LineInfo(number, raw, stripped, True, "", False, "", False, backslash=backslash))
+            continue
+        line_backslash = backslash
+        if not in_block and not in_string:
+            mode = BACKSLASH_SET_RE.match(raw)
+            if mode:
+                backslash = mode.group(1).lower() == "no"
+        block_parts: list[str] = []
+        code_parts: list[str] = []
+        seen_semicolon = False
+        comment_after_semicolon = False
+        code_after_semicolon = False
+        i = 0
+        n = len(raw)
+        while i < n:
+            ch = raw[i]
+            if in_block:
+                end = raw.find("*/", i)
+                if end < 0:
+                    block_parts.append(raw[i:])
+                    i = n
+                else:
+                    block_parts.append(raw[i:end])
+                    in_block = False
+                    i = end + 2
+                continue
+            if in_string:
+                if line_backslash and ch == "\\":
+                    i += 2
+                    continue
+                if ch == "'":
+                    if i + 1 < n and raw[i + 1] == "'":
+                        i += 2
+                        continue
+                    in_string = False
+                i += 1
+                continue
+            if ch == "'":
+                code_after_semicolon |= seen_semicolon
+                in_string = True
+                code_parts.append(" ")
+                i += 1
+                continue
+            if raw.startswith("/*", i):
+                comment_after_semicolon |= seen_semicolon
+                in_block = True
+                i += 2
+                continue
+            if raw.startswith("--", i):
+                comment_after_semicolon |= seen_semicolon
+                i = n
+                continue
+            if ch == ";":
+                seen_semicolon = True
+            elif seen_semicolon and not ch.isspace():
+                code_after_semicolon = True
+            code_parts.append(ch)
+            i += 1
+        infos.append(
+            LineInfo(number, raw, stripped, False, "".join(block_parts), in_block, "".join(code_parts), in_string,
+                     comment_after_semicolon, code_after_semicolon, line_backslash)
+        )
+    return infos
+
+
+def unescape_sql_string(value: str, backslash: bool = False) -> str:
+    if not backslash:
+        return value.replace("''", "'")
+    out = []
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if ch == "\\" and i + 1 < len(value):
+            nxt = value[i + 1]
+            out.append(BACKSLASH_ESCAPES.get(nxt, nxt))
+            i += 2
+            continue
+        if ch == "'" and value.startswith("''", i):
+            out.append("'")
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# checks of one .sql file
+
+
+@dataclass
+class Header:
+    start: int
+    end: int
+    lines: list[tuple[int, str]]  # (line number, text without the leading " * ")
+
+
+def find_header(report: Report, path: str, lines: list[LineInfo]) -> Header | None:
+    leading_dash = None
+    first = None
+    for info in lines:
+        if not info.stripped:
+            continue
+        if info.dash_comment:
+            leading_dash = leading_dash or info.number
+            continue
+        first = info
+        break
+    if first is None or not first.stripped.startswith("/**"):
+        line = first.number if first else 1
+        report.error(path, line, R_HEADER, "header-missing",
+                     "the file does not start with a /** ... */ header block that names the issue and lists Coverage:")
+        return None
+    if leading_dash:
+        report.warn(path, leading_dash, R_HEADER, "header-not-first",
+                    "`--` lines come before the header block; start the file with the header block")
+    body: list[tuple[int, str]] = []
+    end = None
+    for info in lines[first.number - 1:]:
+        text = info.raw
+        if info.number == first.number:
+            text = text.split("/**", 1)[1]
+        closing = "*/" in text
+        if closing:
+            text = text.split("*/", 1)[0]
+        body.append((info.number, re.sub(r"^\s*\*?", "", text, count=1)))
+        if closing:
+            end = info.number
+            break
+    if end is None:
+        report.error(path, first.number, R_HEADER, "header-unclosed", "the header block has no closing */")
+        return None
+    return Header(first.number, end, body)
+
+
+def check_header(report: Report, path: str, header: Header, status: str) -> list[tuple[int, int]]:
+    """Check the header block and return the Coverage cases as (number, line)."""
+    text = "\n".join(t for _, t in header.lines)
+    if not ISSUE_KEY_RE.search(text):
+        if status == "A":
+            report.error(path, header.start, R_HEADER, "header-no-issue", "the header block names no issue key CBRD-NNNNN")
+        else:
+            report.warn(path, header.start, R_HEADER, "header-no-issue",
+                        "the header block names no issue key CBRD-NNNNN (an old TC may have none: name the issue of this change)")
+    for number, line in header.lines:
+        if "--" in line:
+            report.error(path, number, R_HEADER, "header-dashes",
+                         "the header block holds `--`; CTP drops a line that starts with `--` inside the block too")
+    coverage_line = None
+    cases: list[tuple[int, int]] = []
+    other_items: list[int] = []
+    for number, line in header.lines:
+        if coverage_line is None:
+            if COVERAGE_RE.match(line):
+                coverage_line = number
+            continue
+        if COVERAGE_RANGE_RE.match(line):
+            report.error(path, number, R_HEADER, "coverage-range",
+                         f"Coverage line {line.strip()[:60]!r} covers a range; give each case its own `Case N:` line")
+            other_items.append(number)
+            continue
+        match = COVERAGE_CASE_RE.match(line)
+        if not match:
+            if COVERAGE_ITEM_RE.match(line):
+                other_items.append(number)
+            continue
+        if KNOWN_WRONG_RE.search(match.group(2)):
+            continue
+        cases.append((int(match.group(1)), number))
+    if coverage_line is None:
+        report.error(path, header.start, R_HEADER, "coverage-missing",
+                     "the header block has no `Coverage:` list of `Case N:` lines")
+        return []
+    if not cases:
+        found = f" (it lists items such as line {other_items[0]} instead)" if other_items else ""
+        report.error(path, coverage_line, R_HEADER, "coverage-empty",
+                     f"`Coverage:` lists no `Case N:` line{found}; list each case as `Case N:  <expected behavior>`")
+        return []
+    expected = 1
+    for case_no, number in cases:
+        if case_no != expected:
+            report.error(path, number, R_HEADER, "coverage-numbering",
+                         f"Coverage lists Case {case_no} where Case {expected} comes next; number the cases 1, 2, 3, ... in order")
+            break
+        expected += 1
+    return cases
+
+
+def check_labels(report: Report, path: str, lines: list[LineInfo], header: Header | None,
+                 coverage: list[tuple[int, int]]) -> list[tuple[int, str, int]]:
+    """Check the evaluate labels and return them as (case number, label text, line)."""
+    labels: list[tuple[int, str, int]] = []
+    header_end = header.end if header else 0
+    first_statement = None
+    for info in lines:
+        if info.number <= header_end or info.dash_comment or not info.stripped:
+            continue
+        if first_statement is None and not info.block_text.strip():
+            first_statement = info.number
+        if not EVALUATE_ANY_RE.match(info.code_text):
+            continue
+        match = (EVALUATE_BACKSLASH_RE if info.backslash else EVALUATE_RE).match(info.raw)
+        if not match:
+            report.warn(path, info.number, R_HEADER, "label-unparsed",
+                        "an evaluate statement that is not one line `evaluate '<text>';`; the checker cannot read it")
+            continue
+        label = unescape_sql_string(match.group(1), info.backslash).strip()
+        good = LABEL_RE.match(label)
+        if not good:
+            if LABEL_LIKE_RE.match(label):
+                report.error(path, info.number, R_HEADER, "label-format",
+                             f"label {label!r} is not `Case N: <expected behavior>` (capital C, a number, a colon, text)")
+            else:
+                report.warn(path, info.number, R_HEADER, "label-other",
+                            f"evaluate {label!r} is not a case label; label each case `evaluate 'Case N: ...';`")
+            continue
+        if not label.isascii():
+            report.error(path, info.number, R_HEADER, "label-non-ascii",
+                         "the label holds a non-ASCII character; write labels in ASCII")
+        labels.append((int(good.group(1)), label, info.number))
+    if not labels:
+        report.error(path, first_statement or header_end or 1, R_HEADER, "label-missing",
+                     "no `evaluate 'Case N: <expected behavior>';` label; start each case with one")
+        return labels
+    previous = 0
+    for case_no, _, number in labels:
+        # A case may carry more than one label (Case 2 twice), but the numbers go 1, 2, 3, ... in file order.
+        if case_no not in (previous, previous + 1) or case_no == 0:
+            report.error(path, number, R_HEADER, "label-numbering",
+                         f"label Case {case_no} after Case {previous}; number the labels 1, 2, 3, ... in file order")
+            break
+        previous = case_no
+    if coverage:
+        label_set = {case_no for case_no, _, _ in labels}
+        coverage_set = {case_no for case_no, _ in coverage}
+        if label_set != coverage_set:
+            only_labels = sorted(label_set - coverage_set)
+            only_coverage = sorted(coverage_set - label_set)
+            parts = []
+            if only_coverage:
+                parts.append(f"Coverage lists Case {', '.join(map(str, only_coverage))} with no label")
+            if only_labels:
+                parts.append(f"label Case {', '.join(map(str, only_labels))} missing from Coverage")
+            report.error(path, header.start if header else 1, R_HEADER, "label-coverage-mismatch", "; ".join(parts))
+    return labels
+
+
+PROC_OPEN_RE = re.compile(r"(?<!\bend )\b(begin|case)\b", re.IGNORECASE)
+PROC_CLOSE_RE = re.compile(r"\bend\b(?!\s+(?:if|loop|while|for)\b)", re.IGNORECASE)
+
+
+def proc_regions(lines: list[LineInfo]) -> set[int]:
+    """Return the line numbers inside a CREATE PROCEDURE/FUNCTION/TRIGGER statement (PL/CSQL body or Java SP).
+
+    A PL/CSQL body ends at the `;` line where its BEGIN ... END depth returns to zero (CASE ... END counts as a
+    level); a Java SP, or a trigger with no BEGIN, ends at its first line that ends with `;`.
+    """
+    inside: set[int] = set()
+    active = False
+    java = False
+    depth = 0
+    opened = False
+    trigger = False
+    for info in lines:
+        if info.dash_comment:
+            if active:
+                inside.add(info.number)
+            continue
+        code = info.code_text
+        if not active:
+            start = PROC_START_RE.match(code)
+            if not start:
+                continue
+            active, java, depth, opened = True, False, 0, False
+            trigger = start.group(1).lower() == "trigger"
+        inside.add(info.number)
+        if re.search(r"\blanguage\s+java\b", code, re.IGNORECASE):
+            java = True
+        opens = len(PROC_OPEN_RE.findall(code))
+        closes = len(PROC_CLOSE_RE.findall(code))
+        depth += opens - closes
+        opened |= opens > 0
+        ends_statement = code.rstrip().endswith(";")
+        # A procedure or function ends only after its BEGIN; a trigger action may have no BEGIN.
+        if ends_statement and (java or (depth <= 0 and (opened or trigger))):
+            active = False
+    return inside
+
+
+def check_statements(report: Report, path: str, lines: list[LineInfo]) -> None:
+    in_proc = proc_regions(lines)
+    state = {"holdcas": None, "server-message": None, "autocommit": None}
+    last_code = None
+    for info in lines:
+        stripped = info.stripped
+        if info.dash_comment:
+            if stripped in CONTROL_LINES:
+                name, value = CONTROL_LINES[stripped]
+                state[name] = (value, info.number)
+                continue
+            if stripped in PLAN_DIRECTIVES:
+                continue
+            if re.fullmatch(r"--\s*\+?\s*(holdcas|server-message|autocommit)\s+(on|off)\s*;?", stripped, re.IGNORECASE):
+                report.error(path, info.number, R_STMT, "control-line-form",
+                             f"{stripped!r} is not a control line; CTP reads only `--+ holdcas on;`, `--+ holdcas off;`, "
+                             "`--+ server-message on`, `--+ server-message off` and drops this line")
+            elif PLAN_LIKE_RE.match(stripped):
+                report.error(path, info.number, R_PLAN, "plan-directive-form",
+                             f"{stripped!r} is not a plan directive; write exactly `--@queryplan`, `--@fullplan`, or `--@joingraph`")
+            elif EXPECTED_VALUE_COMMENT_RE.search(stripped):
+                report.warn(path, info.number, R_HEADER, "comment-expected-value",
+                            f"comment may state an expected result ({stripped[:80]!r}); put the result after `; result =` in the label")
+            if not stripped.isascii():
+                report.warn(path, info.number, R_HEADER, "comment-non-ascii",
+                            "a comment holds a non-ASCII character; write comments in English")
+            continue
+        if stripped in CONTROL_LINES:
+            name, value = CONTROL_LINES[stripped]
+            state[name] = (value, info.number)
+            last_code = info
+            continue
+        # $ bind lines
+        if stripped.startswith("$"):
+            tokens = re.split(r",\s*(?=\$)", stripped)
+            if len(tokens) % 2 or not all(t.startswith("$") for t in tokens):
+                report.error(path, info.number, R_STMT, "bind-line-form",
+                             "a line that starts with `$` is not `$<type>, $<value>` pairs; CTP drops the rest of the file at a bad `$` line")
+            continue
+        # block comment lines
+        if info.block_text:
+            if info.in_block_at_end and info.raw.rstrip().endswith(";"):
+                report.error(path, info.number, R_STMT, "block-comment-semicolon",
+                             "a line of a /* */ comment ends with `;`, which ends the statement there")
+            if "'" in info.block_text:
+                report.error(path, info.number, R_STMT, "block-comment-quote",
+                             "a /* */ comment holds `'`; it has failed the first statement of a file with Error:-493")
+            if "?" in info.block_text:
+                report.error(path, info.number, R_STMT, "block-comment-question",
+                             "a /* */ comment holds `?`; CTP then runs the statement as a prepared statement")
+            if not info.block_text.isascii():
+                report.warn(path, info.number, R_HEADER, "comment-non-ascii",
+                            "a comment holds a non-ASCII character; write comments in English")
+        if info.code_after_semicolon:
+            if info.number in in_proc:
+                pass
+            else:
+                report.error(path, info.number, R_STMT, "statements-same-line",
+                             "another statement follows `;` on the same line; end each statement with `;` at the end of a line")
+        # comment after `;`
+        if info.comment_after_semicolon:
+            if info.number in in_proc:
+                report.warn(path, info.number, R_STMT, "comment-after-semicolon",
+                            "a comment after `;` inside a CREATE PROCEDURE/FUNCTION statement; check how CTP splits it")
+            else:
+                report.error(path, info.number, R_STMT, "comment-after-semicolon",
+                             "a comment follows `;` on the same line; CTP then runs this statement and the next as one")
+        code = info.code_text
+        if code.strip() or (info.block_text and not info.in_block_at_end and info.raw.rstrip().endswith(";")):
+            last_code = info
+    check_control_words(report, path, lines)
+    if last_code is not None and not last_code.raw.rstrip().endswith(";") and last_code.stripped not in CONTROL_LINES:
+        report.error(path, last_code.number, R_STMT, "last-statement-semicolon",
+                     "the last statement of the file does not end with `;`, so it never runs")
+    for name in ("holdcas", "server-message"):
+        if state[name] and state[name][0] == "on":
+            report.error(path, state[name][1], R_STMT, "control-left-on",
+                         f"{name} is turned on and never turned off by the end of the file")
+    if state["autocommit"] and state["autocommit"][0] == "off":
+        report.warn(path, state["autocommit"][1], R_STMT, "control-left-on",
+                    "autocommit off is never set back with `autocommit on;` by the end of the file")
+
+
+def check_control_words(report: Report, path: str, lines: list[LineInfo]) -> None:
+    """Find control words inside statements, block comments, or literals, also across a line end."""
+    offsets: list[tuple[int, int]] = []
+    parts: list[str] = []
+    position = 0
+    for info in lines:
+        if info.dash_comment or info.stripped in CONTROL_LINES or info.stripped.startswith("$"):
+            text = ""
+        else:
+            text = info.raw
+        offsets.append((position, info.number))
+        parts.append(text)
+        position += len(text) + 1
+    joined = "\n".join(parts)
+    reported = set()
+    for match in CONTROL_WORDS_RE.finditer(joined):
+        line = next(number for start, number in reversed(offsets) if start <= match.start())
+        if line in reported:
+            continue
+        reported.add(line)
+        report.error(path, line, R_STMT, "control-words",
+                     f"{match.group(0)!r} appears inside a statement, comment, or literal; "
+                     "CTP runs that statement as a control line, with no output")
+
+
+def check_encoding(report: Report, path: str, data: bytes) -> str | None:
+    if data.startswith(b"\xef\xbb\xbf"):
+        report.error(path, 1, R_PLACE, "encoding-bom", "the file starts with a UTF-8 BOM; save it without a BOM")
+        data = data[3:]
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        report.error(path, 1, R_PLACE, "encoding-not-utf8", f"the file is not UTF-8 ({exc.reason} at byte {exc.start})")
+        return None
+    if "\r" in text:
+        line = text[: text.index("\r")].count("\n") + 1
+        report.error(path, line, R_PLACE, "encoding-cr", "the file holds a CR; save it with LF line ends")
+    return text.replace("\r\n", "\n")
+
+
+def answer_path_for(sql_path: str) -> str:
+    parent = PurePosixPath(sql_path).parent.parent
+    return str(parent / "answers" / (PurePosixPath(sql_path).stem + ".answer"))
+
+
+def check_answer(report: Report, path: str, answer_path: str, answer: bytes | None,
+                 labels: list[tuple[int, str, int]]) -> None:
+    if answer is None:
+        report.error(answer_path, 1, R_PLACE, "answer-missing",
+                     f"{path} has no answer file {answer_path}; CTP skips a .sql file without one")
+        return
+    if not answer.strip():
+        report.error(answer_path, 1, R_PLACE, "answer-empty", "the answer file is empty and checks nothing")
+        return
+    text = check_encoding(report, answer_path, answer)
+    if text is None:
+        return
+    answer_lines = [line.strip() for line in text.split("\n")]
+    present = set(answer_lines)
+    label_texts = {label for _, label, _ in labels}
+    for case_no, label, number in labels:
+        if label not in present:
+            report.error(path, number, R_ANSWER, "answer-label-missing",
+                         f"label Case {case_no} does not print in {PurePosixPath(answer_path).name}; "
+                         "run the .sql in CTP and copy the whole result, not a hand edit")
+    if labels:
+        for index, line in enumerate(answer_lines, start=1):
+            if ANSWER_LABEL_RE.match(line) and line not in label_texts:
+                report.error(answer_path, index, R_ANSWER, "answer-label-stale",
+                             f"the answer file prints {line[:80]!r}, which no label of the .sql has; regenerate the answer file")
+
+
+def check_path(report: Report, path: str, status: str) -> None:
+    if status != "A":
+        return
+    if not (ISSUE_DIR_RE.match(path) or CODENAME_DIR_RE.match(path)):
+        report.warn(path, 1, R_PLACE, "path-placement",
+                    "a new TC outside sql/_13_issues/_<yy>_<1|2>h/cases/ and outside a code-name directory "
+                    "sql/_<no>_<codename>/; check the placement rules")
+    stem = PurePosixPath(path).stem
+    if NUMBERED_SPLIT_RE.match(stem):
+        report.warn(path, 1, R_PLACE, "path-split-name",
+                    "a split file named by a number; name it cbrd_xxxxx_<keyword>.sql by its setup or scenario")
+
+
+def check_sql_file(report: Report, git: Git, head: str, path: str, status: str) -> None:
+    data = git.blob(head, path)
+    if data is None:
+        raise CheckError(f"cannot read {head}:{path}")
+    text = check_encoding(report, path, data)
+    answer_path = answer_path_for(path)
+    answer = git.blob(head, answer_path)
+    check_path(report, path, status)
+    if text is None:
+        check_answer(report, path, answer_path, answer, [])
+        return
+    lines = lex_sql(text)
+    header = find_header(report, path, lines)
+    coverage = check_header(report, path, header, status) if header else []
+    labels = check_labels(report, path, lines, header, coverage)
+    check_statements(report, path, lines)
+    check_answer(report, path, answer_path, answer, labels)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# branch scope
+
+
+def changed_files(git: Git, merge_base: str, head: str) -> list[tuple[str, str]]:
+    # -z keeps non-ASCII paths unquoted: NUL-separated status, path pairs.
+    fields = git.run("diff", "--name-status", "--no-renames", "-z", f"{merge_base}..{head}").stdout.split(b"\0")
+    files = []
+    for status, path in zip(fields[0::2], fields[1::2]):
+        if status:
+            files.append((status.decode()[:1], path.decode("utf-8", "surrogateescape")))
+    return files
+
+
+def check_commits(report: Report, git: Git, merge_base: str, head: str) -> list[dict]:
+    out = git.text("log", "--no-merges", "--format=%H%x1f%s", f"{merge_base}..{head}", "--", "sql/")
+    commits = []
+    for line in out.splitlines():
+        if not line.strip():
+            continue
+        sha, _, subject = line.partition("\x1f")
+        ok = bool(COMMIT_SUBJECT_RE.match(subject))
+        commits.append({"sha": sha, "subject": subject, "ok": ok})
+        if not ok:
+            report.warn(f"commit {sha[:10]}", 0, R_PR, "commit-subject",
+                        f"{subject[:90]!r} does not start with `Add sql testcase for` or `Revise testcase for`; "
+                        "use that form for the next commit (do not rewrite pushed history)")
+    return commits
+
+
+def check_rulebook(report: Report, git: Git, base_sha: str) -> dict:
+    blob = git.blob_id(base_sha, RULEBOOK_PATH)
+    info = {"path": RULEBOOK_PATH, "synced_commit": RULEBOOK_SYNC_COMMIT, "synced_blob": RULEBOOK_SYNC_BLOB,
+            "base_blob": blob, "changed": False}
+    if blob is None:
+        report.warn(RULEBOOK_PATH, 0, R_CHECKER, "rulebook-missing",
+                    f"the base has no {RULEBOOK_PATH}; this checker follows that rulebook")
+    elif blob != RULEBOOK_SYNC_BLOB:
+        info["changed"] = True
+        report.warn(RULEBOOK_PATH, 0, R_CHECKER, "rulebook-changed",
+                    f"{RULEBOOK_PATH} changed since checker sync ({RULEBOOK_SYNC_COMMIT[:10]}); "
+                    "read the new rules and sync cubrid-tc-rules-check")
+    return info
+
+
+def parse_waivers(values: list[str]) -> dict[str, str]:
+    waivers = {}
+    for value in values:
+        path, sep, reason = value.partition(":")
+        if not sep or not path.strip() or not reason.strip():
+            raise CheckError(f"--waive needs <path>:<reason>, got {value!r}")
+        waivers[path.strip()] = reason.strip()
+    return waivers
+
+
+def run_check(args: argparse.Namespace) -> dict:
+    git = Git(args.repo)
+    if git.run("rev-parse", "--git-dir", check=False).returncode != 0:
+        raise CheckError(f"{args.repo} is not a git repository")
+    # --pr checks what GitHub holds (origin/tc/pr-N), never a local branch that may be stale or unpushed.
+    branch = f"origin/tc/pr-{args.pr}" if args.pr is not None else args.branch
+    if args.fetch:
+        if not branch.startswith("origin/"):
+            branch = f"origin/{branch}"
+        fetch_refs(git, args.base, branch)
+    if args.pr is not None:
+        head = git.rev(branch)
+        if head is None:
+            raise CheckError(f"{branch} not found in {args.repo}; fetch it or pass --fetch")
+        branch_ref = branch
+    else:
+        branch_ref, head = resolve_branch(git, branch)
+    base_sha = git.rev(args.base)
+    if base_sha is None:
+        raise CheckError(f"base {args.base!r} not found in {args.repo}")
+    proc = git.run("merge-base", base_sha, head, check=False)
+    if proc.returncode != 0:
+        raise CheckError(f"no merge-base between {args.base} and {branch_ref}")
+    merge_base = proc.stdout.decode().strip()
+    waivers = parse_waivers(args.waive or [])
+
+    report = Report()
+    rulebook = check_rulebook(report, git, base_sha)
+    files_out = []
+    checked = 0
+    skipped = 0
+    changes = changed_files(git, merge_base, head)
+    changed_paths = {path for _, path in changes}
+    for status, path in changes:
+        entry = {"path": path, "status": status, "checked": False}
+        if not path.startswith("sql/"):
+            entry["skipped_reason"] = "rules not implemented for this suite"
+            skipped += 1
+        elif CASES_SQL_RE.match(path) and status in ("A", "M"):
+            check_sql_file(report, git, head, path, status)
+            if status == "M" and answer_path_for(path) not in changed_paths:
+                report.warn(path, 1, R_ANSWER, "answer-not-changed",
+                            "the .sql changed but its .answer did not; regenerate the answer file with CTP unless only "
+                            "`--` comments changed")
+            entry["checked"] = True
+            checked += 1
+        elif IN_CASES_OR_ANSWERS_RE.match(path) and status in ("A", "M"):
+            kind = IN_CASES_OR_ANSWERS_RE.match(path).group(1)
+            name = PurePosixPath(path).name
+            allowed = ALLOWED_CASE_FILE_RE if kind == "cases" else ALLOWED_ANSWER_FILE_RE
+            if not (allowed.search(name) or HA_DIFF_RE.search(name)):
+                report.error(path, 1, R_PLACE, "stray-file",
+                             f"{kind}/ holds a file that CTP does not read; keep only .sql, .queryPlan, .answer, .answer_<mode>")
+            entry["skipped_reason"] = "answer or plan file: checked with its .sql" if status == "M" else "checked with its .sql"
+        else:
+            entry["skipped_reason"] = "outside sql/**/cases or not added/modified"
+        files_out.append(entry)
+    commits = check_commits(report, git, merge_base, head)
+
+    # A waiver of a .sql file also covers the findings of its answer file.
+    waiver_of = dict(waivers)
+    for path in waivers:
+        if CASES_SQL_RE.match(path):
+            waiver_of.setdefault(answer_path_for(path), waivers[path])
+    waived_used = set()
+    for finding in report.findings:
+        if finding.severity == "error" and finding.path in waiver_of:
+            finding.severity = "waived"
+            finding.message += f" [waived: {waiver_of[finding.path]}]"
+            waived_used.add(finding.path)
+            waived_used.add(next((p for p in waivers if p == finding.path or answer_path_for(p) == finding.path),
+                                 finding.path))
+    for path in waivers:
+        if path not in waived_used:
+            report.warn(path, 0, R_CHANGE, "waiver-unused", "--waive names a path with no error")
+
+    counts = {
+        "error": sum(f.severity == "error" for f in report.findings),
+        "warning": sum(f.severity == "warning" for f in report.findings),
+        "waived": sum(f.severity == "waived" for f in report.findings),
+        "checked_files": checked,
+        "skipped_files": skipped,
+    }
+    failed = counts["error"] > 0 or (args.strict and counts["warning"] > 0)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "result": "FAIL" if failed else "PASS",
+        "repo": args.repo,
+        "branch": branch_ref,
+        "head": head,
+        "base": args.base,
+        "merge_base": merge_base,
+        "strict": bool(args.strict),
+        "rulebook": rulebook,
+        "files": files_out,
+        "commits": commits,
+        "waivers": waivers,
+        "counts": counts,
+        "findings": [f.as_dict() for f in sorted(report.findings, key=_sort_key)],
+    }
+
+
+def _sort_key(finding: Finding) -> tuple:
+    order = {"error": 0, "waived": 1, "warning": 2}
+    return (finding.path, finding.line, order.get(finding.severity, 3))
+
+
+def print_text(result: dict) -> None:
+    out = sys.stdout
+    print(f"cubrid-tc-rules-check {result['branch']} ({result['head'][:10]}) vs {result['base']} "
+          f"(merge-base {result['merge_base'][:10]})", file=out)
+    for entry in result["files"]:
+        if entry.get("skipped_reason", "").startswith("rules not implemented"):
+            print(f"skipped: {entry['path']}: rules not implemented for this suite", file=out)
+    for f in result["findings"]:
+        location = f"{f['path']}:{f['line']}" if f["line"] else f["path"]
+        print(f"{location} [{f['severity']}] rule={f['rule']} {f['code']}: {f['message']}", file=out)
+    c = result["counts"]
+    print(f"{result['result']}: {c['error']} error(s), {c['warning']} warning(s), {c['waived']} waived, "
+          f"{c['checked_files']} TC file(s) checked, {c['skipped_files']} skipped", file=out)
+    print("Format only: label truth, the bug path, placement, and known wrong results need a reviewer.", file=out)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="cubrid-tc-rules-check",
+        description="Check the SQL TCs that a testcase branch adds or changes against sql/rules/writing-rules.md.",
+    )
+    parser.add_argument("--repo", required=True, help="a local clone or worktree of the testcase repo")
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--branch", help="the branch or commit to check, such as tc/pr-8844 or origin/tc/pr-8844")
+    target.add_argument("--pr", type=int, help="engine PR number: check origin/tc/pr-<N>, the branch on GitHub")
+    parser.add_argument("--base", default="origin/develop", help="the base branch (default origin/develop)")
+    parser.add_argument("--fetch", action="store_true", help="fetch the base and the branch from origin first and check origin/<branch>")
+    parser.add_argument("--strict", action="store_true", help="exit 1 on warnings too")
+    parser.add_argument("--waive", action="append", metavar="PATH:REASON",
+                        help="turn the errors of one file into waived findings (repeatable); state the reason in the PR")
+    parser.add_argument("--json", action="store_true", help="print one JSON object on stdout")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        result = run_check(args)
+    except CheckError as exc:
+        if args.json:
+            print(json.dumps({"schema_version": SCHEMA_VERSION, "result": "ERROR", "error": str(exc)}))
+        print(f"cubrid-tc-rules-check: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print_text(result)
+    return 1 if result["result"] == "FAIL" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

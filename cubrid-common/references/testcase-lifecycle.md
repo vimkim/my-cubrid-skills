@@ -18,6 +18,27 @@ Before acting, inspect the selected base's current TC sync, merge-gate, and fina
 
 An isolation-related TC gate failure is not a regression-suite failure. Report both the observed gate result and its deferred action. Do not call the PR fully green or mergeable while this gate remains blocked. A status request, CI trigger, or CI analysis does not authorize TC finalization or an engine merge.
 
+## Write a TC by the testcase repo rulebook
+
+Each testcase repository has its own rulebook, and it overrides this collection, the neighboring TCs, and any skill's older convention. A Claude or Codex session loads a repository's `AGENTS.md` or `CLAUDE.md` only for files under its working directory. A session that runs in the engine worktree and writes TCs with Bash or `cp` never loads them: CUBRID/cubrid-testcases#4582 was rejected for this reason (CBRD-28051).
+
+1. Before you write or change a TC, use Read on these files of the testcase checkout, even when another session wrote them into memory:
+   - SQL (`CUBRID/cubrid-testcases`): `AGENTS.md`, `sql/AGENTS.md`, `sql/rules/test-perspectives.md`, `sql/rules/writing-rules.md`.
+   - Shell (`CUBRID/cubrid-testcases-private-ex`): `AGENTS.md`, `shell/AGENTS.md`, `shell/rules/test-perspectives.md`, `shell/rules/writing-rules.md`.
+   - Medium: `medium/AGENTS.md` and `medium/rules/` when they exist.
+2. Follow the rulebook when it differs from a neighboring TC. Most existing SQL TCs predate it: only about 2% of them have `evaluate 'Case N: ...';` labels.
+3. Before each commit or push to `tc/pr-<N>`, run the format checker on the branch. Set `CUBRID_COMMON_DIR` to the directory containing `SKILL.md` (`~/my-cubrid/bin/cubrid-tc-rules-check` runs the installed copy):
+
+   ```bash
+   "$CUBRID_COMMON_DIR/scripts/cubrid-tc-rules-check" --repo "$TC_CHECKOUT" --branch "tc/pr-$PR_NUMBER" [--base origin/<engine PR base>]
+   ```
+
+   It checks each `sql/**/cases/*.sql` that the branch adds or changes against its merge-base with the base (default `origin/develop`). It checks the header block, the `Coverage:` numbering, the `evaluate` labels, the labels in the answer file, the statement and comment forms, the control lines, the file pairs, and the encoding. Exit `0`: no error (warnings print). Exit `1`: fix each error, then regenerate the answer files with CTP. Exit `2`: the checker could not run. Fix that before you push. `--json` prints one object for tools. The checker does not check shell or medium TCs yet; it lists them as `skipped`.
+4. A changed old TC (status `M`) also gets the checks (writing-rules "Changing an existing TC"). Use `--waive <path>:<reason>` only when the user approves that waiver, and put the reason in the TC PR body. For the `cubrid-pr-flow` gate, add the same waiver to its `config.json` as `"tc_rules_waivers": {"<PR>": ["<path>:<reason>"]}`.
+5. Put the checker's summary line in the TC PR evidence. A passing run proves the format only. Check by reading that the labels and Coverage match what each query and its answer file show, that the TC exercises the bug path, and that its placement, file split, and any known wrong results follow the rulebook. The self-review covers these points too.
+
+`cubrid-pr-flow` runs the same checker before it posts `/run` and blocks CI with `tc_rules_violation` on exit `1`. Commit message warnings (`Add sql testcase for …` / `Revise testcase for …`, `sql/AGENTS.md`) apply to the next commit only. Do not rewrite pushed `tc/pr-<N>` history to fix them.
+
 ## Push TC branches against pinned CI
 
 `pr-final-merge-handoff` pins CI evidence to the engine head and to both `tc/pr-<N>` heads that a run actually tested. Treat every `tc/pr-<N>` push as a change that needs CI:

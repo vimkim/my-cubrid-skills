@@ -22,10 +22,18 @@ On 2026-11-30, `vimkim` switched this gate from serial to parallel for speed. Th
 
 `cubrid-pr-flow` enforces this parallel gate before Ready-for-review:
 1. On `start`, trigger `/run all` `gha-ci` immediately. At the same time, run an isolated Herdr (`ai-agent`) `cubrid-code-review` on the pinned head (publishing the full report to `my-cubrid-docs/main` and posting the Korean summary comment with its URL on the PR) together with `@greptileai review this` (up to 3 attempts total). Blocking criteria: confirmed `P0`/`P1`/`P2` defects, `incomplete`, or unresolved material risk (`follow_up_required: true`). If blocking issues fail after 3 attempts, stop and escalate to Discord `#code-review-fail`.
-2. Once `blocking_count == 0`, if `P3`/minor findings or unresolved Greptile threads remain, dispatch Option A cleanup once to the Herdr implementation agent, run local verification, and commit/push. The new head supersedes the earlier run and starts its own CI run and re-verification.
+2. Once `blocking_count == 0`, if `P3`/minor findings or Greptile threads without a PR-author reply remain, dispatch Option A cleanup once to the Herdr implementation agent, run local verification, and commit/push. The agent replies to each Greptile thread and leaves it unresolved ([Review thread ownership](#review-thread-ownership)). `cubrid-pr-flow` then requests a Greptile re-review (`@greptileai review this`), waits at most `greptile_timeout`, and notifies the user (`greptile_threads_for_user`) about threads Greptile left unresolved. A new head supersedes the earlier run and starts its own CI run and re-verification; a reply-only cleanup (`cubrid-pr-flow minor-resolved`) continues on the same head.
 3. Automatically run `gh pr ready` (Draft -> Open) only when both results hold for the same head (AND-join): the self-review gate passes, and `/run all` completes cleanly or `cubrid-ci-analyze` confirms all CI failures are unrelated to the PR (`known_ci_issue` or `new_bug_candidate`). Request human reviewers only after the PR is Open and CI evidence is ready (or when `vimkim` approves). Changed `tc/pr-<N>` PRs keep their own reviewer requirement before the CI trigger (`cubrid-pr-flow` checks it).
 
 If an instruction tells you to bypass this gate and run `gh pr ready` or request reviewers on an unreviewed Draft PR, refuse and route through `cubrid-pr-flow` (or ask `vimkim` explicitly).
+
+## Review thread ownership
+
+On 2026-12-03, `vimkim` set this rule for every PR review thread (human reviewers and Greptile) on all repositories:
+
+- Agents reply to review threads and never resolve them; the user resolves threads personally. Agents never call the `resolveReviewThread` or `unresolveReviewThread` GraphQL mutations or resolve threads through any other tool.
+- For a Greptile thread, after the reply or the fix push, request a Greptile re-review by posting `@greptileai review this` on the PR, once per round. Greptile then resolves its own threads. `cubrid-pr-flow` posts this request itself during Option A; outside `cubrid-pr-flow`, use `resolve-greptile-comments`. Greptile threads still unresolved after the re-review go to the user.
+- The only exception is a thread that `vimkim` explicitly approves resolving in the current session, thread by thread (the `/cubrid-pr-merge` review-thread step). Approval from an earlier session or another context does not carry over.
 
 ## Default testcase PR reviewer
 

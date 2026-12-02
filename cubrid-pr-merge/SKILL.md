@@ -26,13 +26,13 @@ pr-final-merge-handoff plan --pr "$PR" --json
 Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data.review_threads`, `data.review_ready`, `data.message_blockers`, and `data.blockers`. When `data.review_ready` is `true`, only `data.message_blockers` remain and Step 3 can proceed directly; otherwise handle `data.message_blockers` and `unresolved review thread(s)`:
 
 - `squash message required (--message KEY=FILE)` (`data.message_blockers`) names one pull that the handoff merges and the `KEY` for its message. Step 3 writes it.
-- `unresolved review thread(s)` means GitHub will refuse that merge (`All comments must be resolved`). Resolve this before any testcase PR changes, because the handoff merges the TC PRs first. For each entry in `data.review_threads`, show the user its PR, path, first author, URL, and whether the latest reply addresses it:
+- `unresolved review thread(s)` means GitHub will refuse that merge (`All comments must be resolved`). Settle this before any testcase PR changes, because the handoff merges the TC PRs first. The user resolves review threads personally; agents reply and leave them unresolved ([Review thread ownership](../cubrid-common/references/cubrid-vimkim.md#review-thread-ownership)). For each entry in `data.review_threads`, show the user its PR, path, first author, URL, and whether the latest reply addresses it:
 
   ```bash
   gh api graphql -f query='query($id: ID!) { node(id: $id) { ... on PullRequestReviewThread { comments(last: 3) { nodes { author { login } body } } } } }' -f id="$THREAD_ID"
   ```
 
-  Resolve only the threads that the user approves in this session, then run the plan again:
+  For replied Greptile threads, offer `resolve-greptile-comments`: it requests a Greptile re-review so Greptile resolves its own threads. Ask the user to resolve every other answered thread on GitHub, then run the plan again. Only when the user explicitly asks in this session to resolve a named thread for them, resolve that thread alone:
 
   ```bash
   gh api graphql -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }' -f id="$THREAD_ID"

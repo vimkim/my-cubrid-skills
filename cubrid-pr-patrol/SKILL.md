@@ -12,6 +12,7 @@ Run a Herdr Commander foreground supervision loop (`hcmd auto serve` ticks + `hc
 
 - **Commander-only execution (`HERDR_ENV=1`, `hcmd` only)**: Never run builds, tests, code edits, or `gh` write commands inside the Commander pane. Outside worktree checkout preparation in Step 5, inspect and dispatch exclusively via `hcmd` (`hcmd status`, `hcmd peek`, `hcmd ensure`, `hcmd send`, `hcmd auto serve`, `hcmd rotate`). Never call raw `herdr` reads or bypass Herdr with in-process subagents or swarms.
 - **Coexists with `herdr-commander-auto.service`**: Keep the persistent background daemon running. The daemon handles in-flight Option-A Space Lead prompts and merge/close hard stops; `cubrid-pr-patrol` handles PR failure intake, Space provisioning, and CI-green supervision without duplicating daemon dispatches.
+- **Isolated review Space exclusion**: `cubrid-pr-flow` uses `<TICKET>-pr-<N>-review` (or `PR-<N>-review`) for dedicated review Spaces; `patrol_state.py` excludes any Space whose label carries a `review` token (`(?i)(?:^|[-_])review(?:$|[-_])`) so patrol never dispatches implementation work to a review Space.
 - **Strict failure scope**: Monitor **only** `ci_failed`, `lint_failed`, and `ci_stalled` across **both `draft: false` and `draft: true`** PRs. Ignore `unresolved_threads`, `changes_requested`, `merge_ready`, `draft_ready`, `missing_review_request`, `no_reviewers`, `rerequest_after_changes`, and `stale_approval`.
 - **Level 2 Space Lead autonomy & hard stops**:
   - Space Leads may diagnose failures (`cubrid-ci-analyze`, `cubrid-tcr`), rerun flaky/known failures (`/run rerun <run-id>` via `cubrid-ci-trigger`), fix code/lint/TCs locally, verify locally (`cubrid-build`, `cubrid-test-*-run`), commit, push to the user's PR branch (`vk` or `--force-with-lease` if rebased; never bare `--force`, never `develop`), and trigger `/run all` + register `cubrid-ci-watch`.
@@ -117,7 +118,7 @@ If `data.spawn_new` is empty, skip to Step 6.
      my-cubrid-prs show <pr> --no-fallback --json
      gh pr view <pr> --repo "<repo>" --json headRefName,headRepositoryOwner,isCrossRepository
      ```
-   - Determine `SPACE_LABEL` (`expected_space_label`: `CBRD-XXXXX-pr-YYYY` when `cbrd` exists, otherwise `PR-YYYY`).
+   - Determine `SPACE_LABEL` (`expected_space_label`: `CBRD-XXXXX-pr-YYYY` when `cbrd` exists, otherwise `PR-YYYY`; never `-review`, which is reserved for `cubrid-pr-flow` review Spaces).
    - **Never run `cubrid-worktree review`**: it sets `cubrid-role = review`, which forbids pushing and CI triggers.
    - **Resolve or create an authoring worktree (`WT_PATH`)**:
      - **Engine PR (`CUBRID/cubrid`)**:

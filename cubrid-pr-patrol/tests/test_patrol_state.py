@@ -153,6 +153,39 @@ class PatrolStateTest(unittest.TestCase):
         spawned_prs = {e["pr"] for e in plan["spawn_new"]}
         self.assertEqual(spawned_prs, {205, 206})
 
+    def test_workspace_matching_excludes_review_spaces(self) -> None:
+        workspaces = [
+            _make_ws("w_rev_8844", "CBRD-8844-pr-8844-review", cwd="/home/vimkim/gh/cb/CBRD-8844"),
+            _make_ws("w_rev_8845", "PR-8845-review", cwd="/home/vimkim/gh/cb/PR-8845"),
+            _make_ws("w_rev_8846", "CBRD-8846-pr-8846-review", cwd="/home/vimkim/gh/cb/CBRD-8846-pr-8846"),
+            _make_ws("w_impl_8846", "CBRD-8846-pr-8846", cwd="/home/vimkim/gh/cb/CBRD-8846"),
+            _make_ws("w_rev_8847", "CBRD-8847-pr-8847-review", cwd="/home/vimkim/gh/cb/CBRD-8847-pr-8847"),
+            _make_ws("w_impl_8847", "CBRD-8847", cwd="/home/vimkim/gh/cb/CBRD-8847"),
+            _make_ws("w_rev_8848", "work-pr-8848-review", cwd="/home/vimkim/gh/cb/other"),
+        ]
+        items = [
+            _make_item(8844, cbrd="CBRD-8844", required_codes=["ci_failed"], run_id="1"),
+            _make_item(8845, cbrd=None, required_codes=["ci_failed"], run_id="2"),
+            _make_item(8846, cbrd="CBRD-8846", required_codes=["ci_failed"], run_id="3"),
+            _make_item(8847, cbrd="CBRD-8847", required_codes=["ci_failed"], run_id="4"),
+            _make_item(8848, cbrd="CBRD-8848", required_codes=["ci_failed"], run_id="5"),
+        ]
+        plan = ps.plan_patrol_tick(
+            _wrap_action(items),
+            _wrap_spaces(workspaces),
+            ps.empty_state(),
+            now=1000.0,
+            max_new=10,
+            max_active=10,
+        )
+        matched = {
+            e["pr"]: (e["workspace"]["workspace_id"], e["workspace"]["match_reason"])
+            for e in plan["dispatch_existing"]
+        }
+        self.assertEqual(matched, {8846: ("w_impl_8846", "exact_label"), 8847: ("w_impl_8847", "ticket_label")})
+        spawned_prs = {e["pr"] for e in plan["spawn_new"]}
+        self.assertEqual(spawned_prs, {8844, 8845, 8848})
+
     def test_busy_and_blocked_classifications(self) -> None:
         workspaces = [
             _make_ws("w1", "CBRD-301-pr-301", status="working"),

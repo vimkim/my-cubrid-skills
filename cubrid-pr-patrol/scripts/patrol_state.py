@@ -27,6 +27,7 @@ DEFAULT_MAX_NEW = 2
 DEFAULT_MAX_ACTIVE = 4
 
 _RERUN_CMD_RE = re.compile(r"/run\s+rerun\s+(\d+)")
+_REVIEW_LABEL_RE = re.compile(r"(?i)(?:^|[-_])review(?:$|[-_])")
 _BUSY_STATUSES = frozenset({"working", "busy_bg"})
 
 
@@ -108,6 +109,12 @@ def build_signature(item: dict[str, Any]) -> str:
     return f"{code_part}|pr:{item['pr']}"
 
 
+def is_review_space_label(label: str | None) -> bool:
+    """Return True for dedicated review Space labels such as `<TICKET>-pr-<N>-review` or `PR-<N>-review`."""
+    cleaned = (label or "").strip()
+    return bool(cleaned and _REVIEW_LABEL_RE.search(cleaned))
+
+
 def expected_space_label(cbrd: str | None, pr: int | str) -> str:
     """Return canonical Herdr Space label for a PR."""
     clean_cbrd = (cbrd or "").strip()
@@ -157,7 +164,9 @@ def match_workspace(
     candidates = [
         ws
         for ws in workspaces
-        if not ws.get("is_self") and not ws.get("deleted_hint")
+        if not ws.get("is_self")
+        and not ws.get("deleted_hint")
+        and not is_review_space_label(str(ws.get("label") or ""))
     ]
     pr = item["pr"]
     cbrd = (item.get("cbrd") or "").strip()

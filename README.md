@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="#why-this-exists--end-to-end-workflow">Workflow</a> ·
-  <a href="#skills-by-workflow-stage">Skills (17)</a> ·
+  <a href="#skills-by-workflow-stage">Skills (18)</a> ·
   <a href="#ci-and-test-skill-layout">CI &amp; Test Layout</a> ·
   <a href="#installation--sync">Installation &amp; Sync</a> ·
   <a href="#usage">Usage</a> ·
@@ -73,6 +73,7 @@ Engine work on CUBRID spans JIRA triage, multi-submodule worktrees, preset CMake
 | [`cubrid-ci-trigger`](cubrid-ci-trigger/SKILL.md) | Trigger, rerun, or wait on GitHub Actions `gha-ci` for supported CUBRID PRs with duplicate-cancellation prevention |
 | [`cubrid-ci-analyze`](cubrid-ci-analyze/SKILL.md) | Collect exact-commit GitHub Actions evidence with `cubrid-ci`, add testcase-history context, and write failure-analysis reports |
 | [`cubrid-pr-merge`](cubrid-pr-merge/SKILL.md) | User-invoked: preview squash commit messages, then merge changed TC PRs, close unchanged ones, refresh the TC gate, and merge the engine PR after confirmation |
+| [`cubrid-pr-patrol`](cubrid-pr-patrol/SKILL.md) | Supervise open CUBRID PR CI/lint failures in a Herdr Commander foreground loop, dispatching fixes to existing or new `CBRD-XXXXX-pr-YYYY` Space Leads until CI passes |
 
 ### 4. Reference & Operations
 

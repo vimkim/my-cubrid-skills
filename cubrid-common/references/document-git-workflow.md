@@ -6,7 +6,7 @@ Apply the user's Git workflow separately to every repository that receives persi
 
 1. Use the calling skill's repository path to locate the destination repository. Require it to exist, and read its applicable `AGENTS.md`, `CLAUDE.md`, and referenced procedures. Inspect its branch, worktrees, and status; preserve unrelated changes.
 2. Select the checkout using the user's Git workflow. From `main`, `develop`, or `feature/*`, create or reuse a sibling task worktree on a separate topic branch and record the starting branch as the merge destination. From another named branch, use that checkout and its documented or agreed integration destination.
-3. Set `ARTIFACT_WORKTREE` to the selected checkout. Record its task branch and destination checkout/branch. Resolve every document path relative to `ARTIFACT_WORKTREE`. The calling skill's discovery path identifies which repository to use; checkout selection determines where to write. Read any additional instructions in the selected checkout before writing.
+3. Set `ARTIFACT_WORKTREE` to the selected checkout. Record its task branch and destination checkout/branch. Resolve every document path relative to `ARTIFACT_WORKTREE`. The calling skill's discovery path identifies which repository to use; checkout selection determines where to write. Read any additional instructions in the selected checkout before writing. Never write, commit, or stage in the shared `main` checkout of a document repository. Other agents, such as parallel Herdr Spaces, publish through it at the same time.
 
 ## Name and reuse human documents
 
@@ -28,6 +28,6 @@ Decide whether integration needs approval before handing back. If the user's Git
 
 ## Integrate and finish
 
-Once integration is authorized, follow the user's Git workflow for destination checks, rebase, validation, and fast-forward merge with `git merge --ff-only`. Use its squash fallback when needed. Follow its push policy from the destination checkout; approval to integrate into `main` includes that workflow's configured-remote push. Other branches and external systems retain their own authorization requirements.
+Once integration is authorized, follow the user's Git workflow for destination checks, rebase, validation, and fast-forward merge with `git merge --ff-only`. For a Tier 1 destination such as `my-cubrid-docs`, run `git-tier1-land` from `ARTIFACT_WORKTREE`. It serializes concurrent agents under one lock, rebases onto the current remote `main`, stops if the incoming paths changed, pushes without force, and fast-forwards the destination checkout. Report a blocked result instead of merging or pushing by hand. Use the squash fallback only with the approval that the workflow requires. Approval to integrate into `main` includes that workflow's configured-remote push. The push does not authorize a GitHub, JIRA, or chat post that links to the document. Other branches and external systems retain their own authorization requirements.
 
 Verify that the destination contains the reviewed documents. Resolve surviving document paths from the destination checkout for downstream uploads and the final handoff. Complete authorized publication and verification, then follow the user's worktree and branch cleanup policy, preserving valuable local files and reporting obstacles.

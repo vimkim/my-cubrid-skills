@@ -166,9 +166,11 @@ For a complete validated head bundle with testcase failures or errors, read [Tes
 
 Keep historical context separate from the exact merge-base classification. Record unavailable history and unresolved identities as unknown. History cannot upgrade the report-mode gate, supply a missing validated baseline, or change the current failure inventory.
 
+When `cubrid-tc-health` is installed, you may query `cubrid-tc-health pr <PR_NUMBER> --no-fallback --json` (or `diagnose <CASE> --suite <SUITE> --no-fallback --json`) as supplementary cached pre-triage context (for 14-day flaky stats, `fix_available_rebase` hints, and `what.tracking_issues` keys); treat exit `75` (`DAEMON_UNAVAILABLE`) as non-fatal, label any cited fields clearly as a cached snapshot separate from verified exact-commit merge-base attribution, and never use it to upgrade `report_mode.py`.
+
 ## 3c. Check duplicate JIRA issues for new-bug candidates
 
-For any failure whose `PR relation` is `unlikely` (or `also_observed_on_base`) and that is not already linked to an active issue in `cubrid-tcr` or [Known CI issues](../cubrid-common/references/known-ci-issues.md), check existing JIRA issues with `cubrid-jira-dup candidate-find --json` when installed before classifying it as a `new_bug_candidate`. Record matching issue keys and note unavailable `cubrid-jira-dup` state as unknown rather than assuming the failure is new.
+For any failure whose `PR relation` is `unlikely` (or `also_observed_on_base`) and that is not already linked to an active issue in `cubrid-tcr` or [Known CI issues](../cubrid-common/references/known-ci-issues.md), check existing JIRA issues with `cubrid-jira-dup candidate-find --json` when installed before classifying it as a `new_bug_candidate`. Record matching issue keys and note unavailable `cubrid-jira-dup` state as unknown rather than assuming the failure is new. If `cubrid-tc-health` returned `what.tracking_issues` keys, verify those candidate keys as well without skipping `cubrid-jira-dup candidate-find --json` when `cubrid-tc-health` is unavailable or returns no match.
 
 ## 4. Write the report
 
@@ -211,6 +213,7 @@ Before the handoff, do the [Record what the analysis learned](../cubrid-common/r
 - Add a `cubrid-tcr link --relation suspected` for an unconfirmed related issue.
 - Add a `cubrid-tcr note` for a fact that a later reader needs.
 - If a failure that this PR did not cause recurs across PRs or on `develop`, and no rule covers it, propose a `cubrid-tcr rule add` to the user. Do not approve the rule yourself.
+- When any `cubrid-tcr` write was performed and `cubrid-tc-health` is installed, run `cubrid-tc-health refresh --wait` (best-effort; non-fatal if the daemon is unavailable) so the dev2 TC health dashboard reflects the new TCR records immediately.
 
 List each `cubrid-tcr` write and each proposed rule in the report and in the handoff.
 

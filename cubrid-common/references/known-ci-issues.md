@@ -35,6 +35,7 @@ Run these before handoff (`cubrid-ci-analyze` requires this step; skip only if `
 - Unconfirmed related issue: `cubrid-tcr link "$TC_PATH" --suite "$SUITE" --issue CBRD-n --relation suspected`.
 - Useful fact for future readers: `cubrid-tcr note "$TC_PATH" --suite "$SUITE" --body "..." --ref ...`.
 - Recurring failure not caused by this PR with no covering rule: propose `rule add` as below without approving it.
+- After writing any `cubrid-tcr` `signature`, `link`, `note`, or `blocker`, run `cubrid-tc-health refresh --wait` (best-effort; non-fatal if the daemon is unavailable) so the dev2 TC health dashboard reflects the updated registry.
 
 ## Add a known-issue rule
 

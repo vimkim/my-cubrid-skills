@@ -15,8 +15,8 @@ Run a Herdr Commander foreground supervision loop (`hcmd auto serve` ticks + `hc
 - **Isolated review Space exclusion**: `cubrid-pr-flow` uses `<TICKET>-pr-<N>-review` (or `PR-<N>-review`) for dedicated review Spaces; `patrol_state.py` excludes any Space whose label carries a `review` token (`(?i)(?:^|[-_])review(?:$|[-_])`) so patrol never dispatches implementation work to a review Space.
 - **Strict failure scope**: Monitor **only** `ci_failed`, `lint_failed`, and `ci_stalled` across **both `draft: false` and `draft: true`** PRs. Ignore `unresolved_threads`, `changes_requested`, `merge_ready`, `draft_ready`, `missing_review_request`, `no_reviewers`, `rerequest_after_changes`, and `stale_approval`.
 - **Level 2 Space Lead autonomy & hard stops**:
-  - Space Leads may diagnose failures (`cubrid-tc-health`, `cubrid-ci-analyze`, `cubrid-tcr`), rerun flaky/known failures (`/run rerun <run-id>` via `cubrid-ci-trigger`), fix code/lint/TCs locally, verify locally (`cubrid-build`, `cubrid-test-*-run`), commit, push to the user's PR branch (`vk` or `--force-with-lease` if rebased; never bare `--force`, never `develop`), and trigger `/run all` + register `cubrid-ci-watch`.
-  - Space Leads must **escalate instead of executing**: PR merges (`/cubrid-pr-merge`, `gh pr merge`), switching Draft to Ready, re-requesting any reviewer whose latest non-`COMMENTED` review is `APPROVED`, spec/architecture trade-offs, or unresolved failures after 2 fix attempts.
+  - Space Leads may diagnose failures (`cubrid-tc-health`, `cubrid-ci-analyze`, `cubrid-tcr`), fix code/lint/TCs locally, verify locally (`cubrid-build`, `cubrid-test-*-run`), commit, push to the user's PR branch (`vk` or `--force-with-lease` if rebased; never bare `--force`, never `develop`), and trigger `/run all` + register `cubrid-ci-watch` (skipping `/run all` when only `unit_tests/` files changed and GitHub lint checks + local `ctest` pass).
+  - Space Leads must **escalate instead of executing**: PR merges (`/cubrid-pr-merge`, `gh pr merge`), `@mhoh3963` force-merge request comments (`force-merge-request`), `/run rerun` on flaky or known CI failures (standing rerun cap is `0`; diagnose and escalate for force-merge instead of rerunning), switching Draft to Ready, re-requesting any reviewer whose latest non-`COMMENTED` review is `APPROVED`, spec/architecture trade-offs, or unresolved failures after 2 fix attempts.
 
 ## 1. Preflight and Loop Initialization
 
@@ -68,6 +68,9 @@ Process these buckets from `scan` output before dispatching work:
 3. **`data.escalate_circuit_breaker`**:
    - Do **not** re-dispatch automatically.
    - Surface the PR URL, failure signature, Space location, and `--reset <pr_key>` recovery hint in the Korean decision list, and alert best-effort via `hermes-notify enqueue --flush --json`.
+4. **Force-merge buckets (`force_merge_ready`, `force_merge_held`, `force_merge_requested`)**:
+   - Do **not** dispatch CI repair Spaces or `/run rerun`; `patrol_state.py` keeps them out of CI dispatch.
+   - Surface `force_merge_ready` and `force_merge_held` PRs in the Korean summary so the user can run `/cubrid-pr-merge <PR>` or answer/resolve held items; `force_merge_requested` stays in `waiting`.
 
 ## 4. Dispatch Existing Idle/Done Space Leads (`data.dispatch_existing`)
 
@@ -90,10 +93,10 @@ For each item in `data.dispatch_existing`:
    1. Check `cubrid-pr-flow status` first to avoid colliding with an active orchestration run.
    2. Fast-path pre-triage via `cubrid-tc-health pr <pr> --no-fallback --json` (best-effort; ignore exit `75` if daemon is unreachable):
       - All failures `fix_available_rebase`: rebase onto `develop` (or sync TC branch if `origin == "testcase"`), push, and trigger `/run all`.
-      - All failures `flaky`, `lax_flaky`, or `known_blocker` (zero `likely_new`, zero `untriaged_repeated`): rerun via `cubrid-ci-trigger` (`/run rerun <run_id>`, never cancel an active run).
+      - All failures `flaky`, `lax_flaky`, or `known_blocker` (zero `likely_new`, zero `untriaged_repeated`): do **not** rerun (`standing rerun cap = 0`); escalate with the exact-commit CI evidence (`run_id`, URL, diagnosis) for a `@mhoh3963` force-merge request via `/cubrid-pr-merge`.
       - Otherwise (`likely_new`, `untriaged_repeated`, or daemon unavailable/stale): proceed to Step 3.
    3. Diagnose the exact commit with `cubrid-ci-analyze` + `cubrid-tcr`.
-   4. If flaky/known issue, rerun via `cubrid-ci-trigger` (`/run rerun <run_id>`, never cancel an active run).
+   4. If all failures are flaky/known issues (PR-unrelated), do **not** rerun; escalate with the diagnosed failure evidence for `/cubrid-pr-merge`.
    5. If code/lint/TC defect, fix locally, verify with `cubrid-build` / focused `cubrid-test-*-run`, commit cleanly, push to the PR branch (`vk` or `--force-with-lease` if rebased; never bare `--force`, never `develop`), and trigger `/run all` via `cubrid-ci-trigger` + register with `cubrid-ci-watch`.
    6. Hard stops (stop and escalate instead): PR merge, Draft->Ready conversion, re-requesting an `APPROVED` reviewer, spec/design trade-offs, or >2 failed fix attempts.
    EOF
@@ -173,14 +176,15 @@ If `data.spawn_new` is empty, skip to Step 6.
      1. Run `cubrid-pr-flow status` first to avoid colliding with an active orchestration run.
      2. Fast-path pre-triage via `cubrid-tc-health pr <pr> --no-fallback --json` (best-effort; ignore exit `75` if daemon is unreachable):
         - All failures `fix_available_rebase`: rebase onto `develop` (or sync TC branch if `origin == "testcase"`), push, and trigger `/run all`.
-        - All failures `flaky`, `lax_flaky`, or `known_blocker` (zero `likely_new`, zero `untriaged_repeated`): rerun via `cubrid-ci-trigger` (`/run rerun <run_id>`, never cancel an active run).
+        - All failures `flaky`, `lax_flaky`, or `known_blocker` (zero `likely_new`, zero `untriaged_repeated`): do **not** rerun (`standing rerun cap = 0`); escalate with the exact-commit CI evidence (`run_id`, URL, diagnosis) for `/cubrid-pr-merge`.
         - Otherwise (`likely_new`, `untriaged_repeated`, or daemon unavailable/stale): proceed to Step 3.
      3. Collect and diagnose exact-commit failure evidence via `cubrid-ci-analyze` and `cubrid-tcr`.
-     4. If flaky/known issue, trigger `/run rerun <run_id>` via `cubrid-ci-trigger` (never cancel an active run).
+     4. If all failures are flaky/known issues (PR-unrelated), do **not** rerun; escalate with the diagnosed evidence for `/cubrid-pr-merge`.
      5. If code/lint/TC defect, fix locally, verify with `cubrid-build` / focused `cubrid-test-*-run`, commit cleanly, push to the PR branch (`vk` or `--force-with-lease` if rebased; never bare `--force`, never `develop`), and trigger `/run all` via `cubrid-ci-trigger` + register with `cubrid-ci-watch`.
 
      Hard stops (stop and report instead of acting):
-     - Merging PRs (`/cubrid-pr-merge`, `gh pr merge`)
+     - Merging PRs (`/cubrid-pr-merge`, `gh pr merge`) or posting `@mhoh3963` force-merge request comments (`force-merge-request`)
+     - Triggering `/run rerun` on flaky or known CI failures (`standing rerun cap = 0`)
      - Converting Draft to Ready
      - Re-requesting any reviewer whose latest non-COMMENTED review is APPROVED
      - Spec/architecture trade-offs or repeated failures after 2 fix attempts

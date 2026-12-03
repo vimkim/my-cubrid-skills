@@ -10,9 +10,9 @@ On vimkim's host, the standalone `cubrid-ci-watch` package (`~/gh/cubrid-ci-watc
 
 ## Standing CI rerun authorization
 
-`vimkim` grants standing authorization for **up to 3 automatic `/run rerun <run-id>` triggers per `(PR, head_sha)`** (per-head cap `N = 3`), each chained onto the latest eligible failed run on that head, when every guardrail in `cubrid-ci-trigger` holds: fewer than 3 prior `/run rerun` triggers on that head, all failures are `cubrid-tcr` `known` / verified flaky / `found=no` dead shard with no PR defect or unexplained new failure, no `/run rerun` disqualifier, no active run, and any `cubrid-pr-tc-base-check` `stale` exit is solely due to later `develop` commits that keep both PRs `MERGEABLE` without modifying the failing testcases.
+On 2026-12-03, `vimkim` lowered the standing automatic `/run rerun <run-id>` cap to **0 per `(PR, head_sha)`** (`auto_rerun_max_per_head = 0`). Do **not** run automatic CI reruns on PR-unrelated failures (`flaky`, `lax_flaky`, `known_blocker`, `untriaged_repeated`, `fix_available_rebase`); instead, once reviews pass, direct `vimkim` to `/cubrid-pr-merge <PR>` to request `@mhoh3963` force merge with `cubrid-tc-health` evidence (or local `ctest` + GitHub lint checks for `unit_tests/`-only PRs). Explicit user approval is required for any `/run rerun`, `/run all`, or `/run <suite>` trigger, testcase PR closure or merge, and engine PR merges.
 
-`cubrid-pr-flow.service` applies the same 3-per-head cap in the background (`auto_rerun_max_per_head = 3`) and falls back to an `ACT-<N>` confirmation prompt once the budget is exhausted (the 4th failure on the same head) or on any guardrail miss. After 3 reruns on the same head still fail, or on any guardrail miss, stop and wait for explicit user approval. Explicit user approval remains required for a 4th or later rerun on the same head, any `/run all` or `/run <suite>` retrigger, testcase PR closure or merge, and engine PR merges (engine PR handoffs go through `/cubrid-pr-merge <PR>`).
+`cubrid-pr-flow.service` defaults to `auto_rerun_max_per_head = 0`, suppresses noisy `ask_rerun_ci` prompts on `known_ci_issue`/`new_bug_candidate` failures, and emits a notification-only `force_merge_ready` card once an opened PR satisfies `force-merge-plan` (no Discord 1-click force-merge posting).
 
 ## Review requests after CI
 
@@ -57,7 +57,13 @@ On 2026-11-25, `vimkim` granted standing review-approval authorization for `cubr
 
 ## Merge handoff scope
 
-On 2026-11-25, `vimkim` limited final engine PR merges (and their linked `tc/pr-<N>` PRs) to the user-invoked `/cubrid-pr-merge <PR>` skill (`pr-final-merge-handoff`), and only for engine PRs that `vimkim` both opened and is assigned to. A PR that `vimkim` only reviews or approves is merged by its author; `pr-final-merge-handoff` enforces this with an `ownership` blocker that no waiver lifts. Outside `/cubrid-pr-merge`, direct `vimkim` to run `/cubrid-pr-merge <PR>` only once the [PR approval gate](../SKILL.md#pr-approval-gate) readiness check passes rather than proposing manual close/merge steps, requesting ad-hoc merge permission, or running `gh pr merge` directly on an engine PR.
+On 2026-11-25, `vimkim` limited final engine PR merges (and their linked `tc/pr-<N>` PRs) to the user-invoked `/cubrid-pr-merge <PR>` skill (`pr-final-merge-handoff`), and only for engine PRs that `vimkim` both opened and is assigned to. A PR that `vimkim` only reviews or approves is merged by its author; `pr-final-merge-handoff` enforces this with an `ownership` blocker that no waiver lifts.
+
+Since 2026-12-03, `/cubrid-pr-merge <PR>` integrates both handoff paths:
+- **Self-merge (`plan` -> `execute`)**: when all required CI passed.
+- **Force-merge request (`force-merge-plan` -> `force-merge-request`)**: when required `gha-ci` failed solely from verified PR-unrelated causes (`cubrid-tc-health pr <N> --head <SHA>`, zero `likely_new`, no `build (release)` or lint failure) OR the PR touches only `unit_tests/` (GitHub lint checks + local `ctest` passed). Force-merge requests require approval after the last non-`develop`-merge code commit (still never auto-re-requesting `APPROVED` reviewers), zero unreplied review threads, and posting a **new** Conversation comment mentioning `@mhoh3963` (`강제 머지` / `강제 merge` / `force merge`) while keeping TC PRs open until `@mhoh3963` merges them.
+
+Outside `/cubrid-pr-merge`, direct `vimkim` to run `/cubrid-pr-merge <PR>` once `pr-final-merge-handoff plan` or `force-merge-plan` readiness passes rather than proposing manual close/merge steps, requesting ad-hoc merge permission, or running `gh pr merge` directly on an engine PR.
 
 ## Interpret team-leader assignment
 

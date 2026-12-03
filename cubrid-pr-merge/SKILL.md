@@ -1,13 +1,16 @@
 ---
 name: cubrid-pr-merge
-description: "Show the squash commit messages for a CUBRID engine PR that the user opened and is assigned to, and its tc/pr-N testcase PRs, then on confirmation merge the changed TC PRs, close the unchanged ones, refresh the TC gate, and merge the engine PR."
+description: "Show the squash commit messages for a CUBRID engine PR that the user opened and is assigned to, and its tc/pr-N testcase PRs, then on confirmation either execute the green-CI self-merge handoff or post an @mhoh3963 force-merge request comment when CI failures are verified PR-unrelated or the PR only touches unit_tests/."
 argument-hint: "<engine PR number>"
 disable-model-invocation: true
 ---
 
 # CUBRID PR Merge
 
-Run the final merge handoff of one `CUBRID/cubrid` PR with squash commit messages that the user reads and confirms first. `pr-final-merge-handoff` performs every GitHub change; this skill writes the messages, shows the whole plan, and runs `execute` only after the user's confirmation in this session.
+Run the final merge handoff of one `CUBRID/cubrid` PR (`pr-final-merge-handoff`), supporting both paths:
+
+- **Path A (Green CI self-merge)**: when `plan` shows all required CI passed and reviews/threads are clear, confirm squash commit messages and run `execute` (TC PRs -> `Check TC PRs` -> engine PR).
+- **Path B (`@mhoh3963` force-merge request)**: when required `gha-ci` failed solely due to PR-unrelated causes (`cubrid-tc-health` `likely_new == 0`, excluding `build (release)` and lint failures) OR the PR changes only `unit_tests/` files (with GitHub lint checks + local `ctest` passed), confirm the `@mhoh3963` Conversation comment draft and run `force-merge-request` (keeping TC PRs open for `@mhoh3963`).
 
 Take the engine PR number from `$ARGUMENTS`. If it is missing, ask for it.
 
@@ -15,15 +18,47 @@ The handoff covers only an engine PR that the current user (the `gh api user` lo
 
 ## 1. Load the policy
 
-Read [Workflow policy](../cubrid-common/SKILL.md#workflow-policy), [Testcase lifecycle](../cubrid-common/references/testcase-lifecycle.md#complete-one-final-merge-handoff), and [Squash commit message convention](../cubrid-common/references/squash-message.md). Require `pr-final-merge-handoff` with the `lint-message` subcommand (`pr-final-merge-handoff lint-message --help`) and verify the installed CLI matches the local checkout via `pr-final-merge-handoff install-check`. If missing or stale, stop and tell the user to run `just sync` in `~/gh/my-cubrid-workflow/automations/pr-final-merge-handoff`.
+Read [Workflow policy](../cubrid-common/SKILL.md#workflow-policy), [Testcase lifecycle](../cubrid-common/references/testcase-lifecycle.md#complete-one-final-merge-handoff), and [Squash commit message convention](../cubrid-common/references/squash-message.md). Require `pr-final-merge-handoff` with `force-merge-plan` (`pr-final-merge-handoff force-merge-plan --help`) and verify the installed CLI matches the local checkout via `pr-final-merge-handoff install-check`. If missing or stale, stop and tell the user to run `just sync` in `~/gh/my-cubrid-workflow/automations/pr-final-merge-handoff`.
 
-## 2. Inspect the handoff
+## 2. Inspect the handoff (and select Path A vs Path B)
 
 ```bash
 pr-final-merge-handoff plan --pr "$PR" --json
 ```
 
-Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data.review_threads`, `data.review_ready`, `data.message_blockers`, and `data.blockers`. When `data.review_ready` is `true`, only `data.message_blockers` remain and Step 3 can proceed directly; otherwise handle `data.message_blockers` and `unresolved review thread(s)`:
+Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data.review_threads`, `data.review_ready`, `data.message_blockers`, and `data.blockers`:
+
+- **Path A (Green CI)**: when `data.review_ready` is `true` (only `data.message_blockers` remain), continue with Steps 3–6 below.
+- **Path B (Force-merge branch)**: when `plan` is blocked only by failed/missing `gha-ci` suite checks (or `Check TC PRs` + `gha-ci`) and not by `ownership` or an already-green CI, switch to **Path B (`force-merge-plan`)**:
+  1. Run:
+     ```bash
+     pr-final-merge-handoff force-merge-plan --pr "$PR" --json
+     ```
+  2. If `data.blockers` reports that `cubrid-tc-health` / TCC has not synced the failing run for the current head, sync once and re-run `force-merge-plan`:
+     ```bash
+     cubrid-tcc sync-data --run "$RUN_ID" --revisit-limit 0
+     cubrid-tc-health refresh --wait
+     ```
+  3. Handle blockers from `force-merge-plan`:
+     - `unreplied review thread(s)`: reply to the reviewer/Greptile first (and offer `resolve-greptile-comments` / user resolve; agents never resolve threads without explicit in-session approval). Replied-but-unresolved threads emit a warning only, though resolving them before requesting is recommended.
+     - `approval predates non-develop-merge commit(s)`: warn the user explicitly — `@mhoh3963`'s automated check requires approval after the last non-`develop`-merge code commit. **Never** automatically re-request an `APPROVED` reviewer (`cubrid-vimkim.md`).
+     - `likely_new failure(s)` / `build (release)` failure / `lint check` failure: stop — cannot request force merge.
+     - `existing_request.state == "pending"`: report the pending comment URL (`weekdays 06~19 KST on the hour`); pass `--allow-re-request` only if the user explicitly wants a new comment.
+     - `existing_request.state == "held"`: show `hold_excerpt` so the user resolves the reason, then post a **new** comment (never edit an old comment).
+     - `unit_tests_only`: collect/confirm the local `ctest` result summary for `--ctest-note`.
+     - If a TC PR is on a branch other than `tc/pr-<N>`, pass `--extra-tc-link <URL>`.
+  4. Write and lint squash commit message files (`lint-message`) per Step 3 for the engine PR and any changed TC PRs so the comment includes ready-to-use commit message drafts.
+  5. Re-run `force-merge-plan` with `--message` (and `--ctest-note` / `--extra-tc-link` / `--waive-reviewer` if applicable), require `data.ready == true`, and record `$FINGERPRINT`. Show the user:
+     - The approval checker output for every PR.
+     - The exact `data.comment_body` verbatim (to be posted as a **new Conversation comment** on `CUBRID/cubrid#<PR>`).
+     - Note that linked TC PRs remain open for `@mhoh3963` to merge in order.
+  6. Ask the user to confirm. On confirmation, run once:
+     ```bash
+     pr-final-merge-handoff force-merge-request --pr "$PR" --yes --expect-fingerprint "$FINGERPRINT" --message engine="$ENGINE_FILE" [...]
+     ```
+  7. Report the posted comment URL and note that `@mhoh3963`'s check runs weekdays 06–19 KST on the hour. After `@mhoh3963` merges the PR, run `pr-final-merge-handoff cleanup --pr "$PR" --jira-resolve-fixed` to clean up worktrees, `work-tracker`, and JIRA.
+
+Otherwise in Path A, handle `data.message_blockers` and `unresolved review thread(s)`:
 
 - `squash message required (--message KEY=FILE)` (`data.message_blockers`) names one pull that the handoff merges and the `KEY` for its message. Step 3 writes it.
 - `unresolved review thread(s)` means GitHub will refuse that merge (`All comments must be resolved`). Settle this before any testcase PR changes, because the handoff merges the TC PRs first. The user resolves review threads personally; agents reply and leave them unresolved ([Review thread ownership](../cubrid-common/references/cubrid-vimkim.md#review-thread-ownership)). For each entry in `data.review_threads`, show the user its PR, path, first author, URL, and whether the latest reply addresses it:

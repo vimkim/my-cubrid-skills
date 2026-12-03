@@ -439,6 +439,33 @@ class PatrolStateTest(unittest.TestCase):
             self.assertEqual(loaded_after_reset["tracked"]["engine:601"]["attempts"], 0)
             self.assertEqual(loaded_after_reset["tracked"]["engine:601"]["total_dispatches"], 0)
 
+    def test_force_merge_buckets_skip_ci_dispatch(self) -> None:
+        items = [
+            {
+                **_make_item(701, cbrd="CBRD-701", required_codes=["force_merge_ready"]),
+                "merge_state": "force_merge_ready",
+            },
+            {
+                **_make_item(702, cbrd="CBRD-702", required_codes=["ci_failed"]),
+                "merge_state": "force_merge_requested",
+                "wait_texts": ["@mhoh3963 강제 머지 대기"],
+            },
+            {
+                **_make_item(703, cbrd="CBRD-703", required_codes=["force_merge_held", "ci_failed"]),
+            },
+        ]
+        plan = ps.plan_patrol_tick(
+            _wrap_action(items),
+            _wrap_spaces([]),
+            ps.empty_state(),
+            now=1000.0,
+        )
+        self.assertEqual([e["pr"] for e in plan["force_merge_ready"]], [701])
+        self.assertEqual([e["pr"] for e in plan["force_merge_requested"]], [702])
+        self.assertEqual([e["pr"] for e in plan["force_merge_held"]], [703])
+        self.assertEqual(plan["spawn_new"], [])
+        self.assertEqual(plan["dispatch_existing"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -315,10 +315,38 @@ def plan_patrol_tick(
         "spawn_new": [],
         "deferred_cap": [],
         "resolved": [],
+        "force_merge_ready": [],
+        "force_merge_held": [],
+        "force_merge_requested": [],
     }
 
     new_count = 0
     active_count = len(active_ws_ids)
+    failing_keys: set[str] = set()
+    for item in all_items:
+        req_codes = set(item.get("required_codes") or [])
+        wait_texts = " ".join(str(t) for t in (item.get("wait_texts") or []))
+        if item.get("merge_state") == "force_merge_requested" or "강제 머지 대기" in wait_texts:
+            buckets["force_merge_requested"].append(_item_summary(
+                item, codes=["force_merge_requested"], signature=f"force_merge_requested|pr:{item['pr']}", run_id=extract_run_id(item),
+            ))
+            continue
+        if "force_merge_held" in req_codes:
+            buckets["force_merge_held"].append(_item_summary(
+                item, codes=["force_merge_held"], signature=f"force_merge_held|pr:{item['pr']}", run_id=extract_run_id(item),
+            ))
+            continue
+        if item.get("merge_state") == "force_merge_ready" or "force_merge_ready" in req_codes:
+            buckets["force_merge_ready"].append(_item_summary(
+                item, codes=["force_merge_ready"], signature=f"force_merge_ready|pr:{item['pr']}", run_id=extract_run_id(item),
+            ))
+            continue
+    skip_fm_keys = {
+        e["key"]
+        for b in ("force_merge_requested", "force_merge_held", "force_merge_ready")
+        for e in buckets[b]
+    }
+    failing_items = [item for item in failing_items if str(item["key"]) not in skip_fm_keys]
     failing_keys = {str(item["key"]) for item in failing_items}
 
     for item in failing_items:

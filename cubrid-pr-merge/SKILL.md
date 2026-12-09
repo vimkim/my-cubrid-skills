@@ -1,6 +1,6 @@
 ---
 name: cubrid-pr-merge
-description: "Show the squash commit messages for a CUBRID engine PR that the user opened and is assigned to, and its tc/pr-N testcase PRs, then on confirmation either execute the green-CI self-merge handoff or post an @mhoh3963 force-merge request comment when CI failures are verified PR-unrelated or the PR only touches unit_tests/."
+description: "Show the squash commit messages for a CUBRID engine PR that the user opened and is assigned to, and its tc/pr-N testcase PRs, then on confirmation either execute the green-CI self-merge handoff or post an @mhoh3963 force-merge request comment when CI failures are verified PR-unrelated, the PR only touches unit_tests/, or only submodule pointers changed."
 argument-hint: "<engine PR number>"
 disable-model-invocation: true
 ---
@@ -10,7 +10,7 @@ disable-model-invocation: true
 Run the final merge handoff of one `CUBRID/cubrid` PR (`pr-final-merge-handoff`), supporting both paths:
 
 - **Path A (Green CI self-merge)**: when `plan` shows all required CI passed and reviews/threads are clear, confirm squash commit messages and run `execute` (TC PRs -> `Check TC PRs` -> engine PR).
-- **Path B (`@mhoh3963` force-merge request)**: when required `gha-ci` failed solely due to PR-unrelated causes (`cubrid-tc-health` `likely_new == 0`, excluding `build (release)` and lint failures) OR the PR changes only `unit_tests/` files (with GitHub lint checks + local `ctest` passed), confirm the `@mhoh3963` Conversation comment draft and run `force-merge-request` (keeping TC PRs open for `@mhoh3963`).
+- **Path B (`@mhoh3963` automated force-merge request, `develop` target only)**: when required `gha-ci` failed solely due to PR-unrelated causes (`cubrid-tc-health` `likely_new == 0`, excluding `build (release)` and lint failures), OR the PR changes only `unit_tests/` files (with GitHub lint checks + local `ctest` passed), OR the PR changes only tracked submodule pointers (`cubridmanager`, `cubrid-jdbc`, `cubrid-cci`), confirm the `@mhoh3963` Conversation comment draft and run `force-merge-request` (keeping TC PRs open for `@mhoh3963`).
 
 Take the engine PR number from `$ARGUMENTS`. If it is missing, ask for it.
 
@@ -40,23 +40,25 @@ Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data
      cubrid-tc-health refresh --wait
      ```
   3. Handle blockers from `force-merge-plan`:
-     - `unreplied review thread(s)`: reply to the reviewer/Greptile first (and offer `resolve-greptile-comments` / user resolve; agents never resolve threads without explicit in-session approval). Replied-but-unresolved threads emit a warning only, though resolving them before requesting is recommended.
-     - `approval predates non-develop-merge commit(s)`: warn the user explicitly — `@mhoh3963`'s automated check requires approval after the last non-`develop`-merge code commit. **Never** automatically re-request an `APPROVED` reviewer (`cubrid-vimkim.md`).
+     - Non-`develop` base (`feature/*`, etc.): stop — automated force-merge only targets `develop`.
+     - `unresolved review thread(s)`: **every** unresolved review thread (including bot threads such as Greptile, whether replied or not) blocks automated force-merge. Run `resolve-greptile-comments` for Greptile threads and ask the user to resolve human threads before requesting.
+     - `approval predates non-develop-merge commit(s)`: warn the user explicitly — `@mhoh3963`'s automated check requires approval after the last non-`develop`-merge code commit (except `submodule_pointer_only` PRs, which merge without review). **Never** automatically re-request an `APPROVED` reviewer (`cubrid-vimkim.md`).
      - `likely_new failure(s)` / `build (release)` failure / `lint check` failure: stop — cannot request force merge.
-     - `existing_request.state == "pending"`: report the pending comment URL (`weekdays 06~19 KST on the hour`); pass `--allow-re-request` only if the user explicitly wants a new comment.
-     - `existing_request.state == "held"`: show `hold_excerpt` so the user resolves the reason, then post a **new** comment (never edit an old comment).
+     - `existing_request.state == "pending"`: report the pending comment URL (`24/7 check every 30 minutes`, or `weekdays 07~15 KST` for `.github/`/`.circleci/`/`Jenkinsfile` changes; contact `@mhoh3963` on Teams if urgent); warn the user not to edit the request comment (editing withdraws it) and not to push commits after requesting (commits invalidate merge); pass `--allow-re-request` only if the user explicitly wants a new comment.
+     - `existing_request.state == "withdrawn"` / `"stale_after_push"` / `"held"`: surface the reason (`hold_excerpt` when held), ensure the issue is fixed, and post a **new** comment (never edit an old comment).
      - `unit_tests_only`: collect/confirm the local `ctest` result summary for `--ctest-note`.
+     - `ci_config_changed`: warn that `.github/`, `.circleci/`, or `Jenkinsfile` changes only merge weekdays 07:00–15:00 KST (Teams `@mhoh3963` if urgent).
      - If a TC PR is on a branch other than `tc/pr-<N>`, pass `--extra-tc-link <URL>`.
-  4. Write and lint squash commit message files (`lint-message`) per Step 3 for the engine PR and any changed TC PRs so the comment includes ready-to-use commit message drafts.
-  5. Re-run `force-merge-plan` with `--message` (and `--ctest-note` / `--extra-tc-link` / `--waive-reviewer` if applicable), require `data.ready == true`, and record `$FINGERPRINT`. Show the user:
-     - The approval checker output for every PR.
+  4. Write and lint squash commit message files (`lint-message`) per Step 3 for the engine PR and any changed TC PRs so the comment includes ready-to-use commit message drafts (optional if the user prefers the script's automatic PR summary; default is to include linted drafts).
+  5. Re-run `force-merge-plan` with `--message` (when provided) and `--ctest-note` / `--extra-tc-link` / `--waive-reviewer` if applicable, require `data.ready == true`, and record `$FINGERPRINT`. Show the user:
+     - The approval checker output for every PR (omitted for engine PR when `submodule_pointer_only`).
      - The exact `data.comment_body` verbatim (to be posted as a **new Conversation comment** on `CUBRID/cubrid#<PR>`).
-     - Note that linked TC PRs remain open for `@mhoh3963` to merge in order.
+     - Note that linked TC PRs remain open for `@mhoh3963`'s script to merge TC PRs first and then the engine PR.
   6. Ask the user to confirm. On confirmation, run once:
      ```bash
-     pr-final-merge-handoff force-merge-request --pr "$PR" --yes --expect-fingerprint "$FINGERPRINT" --message engine="$ENGINE_FILE" [...]
+     pr-final-merge-handoff force-merge-request --pr "$PR" --yes --expect-fingerprint "$FINGERPRINT" [--message engine="$ENGINE_FILE" ...]
      ```
-  7. Report the posted comment URL and note that `@mhoh3963`'s check runs weekdays 06–19 KST on the hour. After `@mhoh3963` merges the PR, run `pr-final-merge-handoff cleanup --pr "$PR" --jira-resolve-fixed` to clean up worktrees, `work-tracker`, and JIRA.
+  7. Report the posted comment URL and note that `@mhoh3963`'s automated script runs every 30 minutes 24/7 (weekdays 07:00–15:00 KST for CI config changes; contact `@mhoh3963` on Teams if urgent), and warn against editing the request comment or pushing further commits. After `@mhoh3963` merges the PR, run `pr-final-merge-handoff cleanup --pr "$PR" --jira-resolve-fixed` to inspect any post-merge follow-up comments (e.g., manual update notices) and clean up worktrees, `work-tracker`, and JIRA.
 
 Otherwise in Path A, handle `data.message_blockers` and `unresolved review thread(s)`:
 

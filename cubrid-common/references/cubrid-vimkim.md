@@ -53,7 +53,14 @@ On 2026-12-02, `vimkim` established a strict no-re-request policy across all CUB
 
 ## Standing review-approval authorization
 
-On 2026-11-25, `vimkim` granted standing review-approval authorization for `cubrid-code-review`: a requested and published PR review whose result is clean submits a formal GitHub `APPROVE` under the conditions in [Approve a clean review](../../cubrid-code-review/references/pr-publication.md#approve-a-clean-review), whatever the author's `/run all` or other CI result. Explicit user approval remains required for any other formal review, including `CHANGES_REQUESTED`, and for merges, CI triggers, and TC PR actions.
+On 2026-12-09 (superseding 2026-11-25), `vimkim` granted standing authorization for all code-review GitHub publication and formal review actions in `cubrid-code-review` and `cubrid-review-intake`:
+
+- Publishing the report to `my-cubrid-docs/main`, posting the Korean PR summary and review comments, and submitting formal GitHub reviews (`APPROVE` or `REQUEST_CHANGES`) proceed automatically without asking for user approval (unless the user explicitly requested a local-only/draft review).
+- Every completed review of another author's open PR at a matching snapshot must submit a binary formal GitHub review in [Submit the formal review](../../cubrid-code-review/references/pr-publication.md#submit-the-formal-review-approve-or-request_changes) — never `COMMENT`-only:
+  - **`APPROVE`**: when zero blocking issues remain (`blocking_count == 0` — no confirmed `P0`/`P1`/`P2` defects) and `follow_up_required` is `false` (non-blocking `P3` minor findings still `APPROVE`).
+  - **`REQUEST_CHANGES`**: when any blocking issue is confirmed (`blocking_count > 0` — `P0`/`P1`/`P2`, verdict `changes-required`) or `follow_up_required` is `true` / a material unverified risk blocks merge.
+- Self-reviews (where the authenticated account is the PR author) stay PR summary comments only, since GitHub forbids self-review `APPROVE` / `REQUEST_CHANGES`.
+- Explicit user approval remains required for PR merges (`/cubrid-pr-merge`), force-merge requests, CI triggers, and TC PR actions.
 
 ## Merge handoff scope
 
@@ -61,7 +68,7 @@ On 2026-11-25, `vimkim` limited final engine PR merges (and their linked `tc/pr-
 
 Since 2026-12-03, `/cubrid-pr-merge <PR>` integrates both handoff paths:
 - **Self-merge (`plan` -> `execute`)**: when all required CI passed.
-- **Force-merge request (`force-merge-plan` -> `force-merge-request`)**: when required `gha-ci` failed solely from verified PR-unrelated causes (`cubrid-tc-health pr <N> --head <SHA>`, zero `likely_new`, no `build (release)` or lint failure) OR the PR touches only `unit_tests/` (GitHub lint checks + local `ctest` passed). Force-merge requests require approval after the last non-`develop`-merge code commit (still never auto-re-requesting `APPROVED` reviewers), zero unreplied review threads, and posting a **new** Conversation comment mentioning `@mhoh3963` (`강제 머지` / `강제 merge` / `force merge`) while keeping TC PRs open until `@mhoh3963` merges them.
+- **Force-merge request (`force-merge-plan` -> `force-merge-request`)**: only for PRs targeting `develop`, when required `gha-ci` failed solely from verified PR-unrelated causes (`cubrid-tc-health pr <N> --head <SHA>`, zero `likely_new`, no `build (release)` or lint failure), OR the PR touches only `unit_tests/` (GitHub lint checks + local `ctest` passed), OR the PR updates only submodule pointers (`cubridmanager`, `cubrid-jdbc`, `cubrid-cci`). Force-merge requests require zero unresolved review threads (including bots), approval after the last non-`develop`-merge code commit (skipped for engine PR on submodule-pointer-only PRs; still never auto-re-requesting `APPROVED` reviewers), and posting a **new** Conversation comment mentioning `@mhoh3963` (`강제 머지` / `강제 merge` / `force merge`) while keeping TC PRs open. The automated script checks every 30 minutes 24/7 (weekdays 07–15 KST for `.github`/`.circleci`/`Jenkinsfile` changes; contact `@mhoh3963` on Teams if urgent), merges TC PRs first and then the engine PR, withdraws requests if the comment is edited, and skips merge if commits are added after the request.
 
 Outside `/cubrid-pr-merge`, direct `vimkim` to run `/cubrid-pr-merge <PR>` once `pr-final-merge-handoff plan` or `force-merge-plan` readiness passes rather than proposing manual close/merge steps, requesting ad-hoc merge permission, or running `gh pr merge` directly on an engine PR.
 

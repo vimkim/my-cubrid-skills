@@ -94,8 +94,10 @@ When `verdict.json` is requested (for example by `cubrid-pr-flow`), write one JS
   "findings_summary": "한두 문장 요약",
   "report_url": "https://github.com/vimkim/my-cubrid-docs/blob/main/...",
   "comment_url": "https://github.com/CUBRID/cubrid/pull/8504#issuecomment-...",
+  "review_event": "APPROVE | REQUEST_CHANGES | ",
+  "review_url": "https://github.com/CUBRID/cubrid/pull/8504#pullrequestreview-...",
   "approval_url": "https://github.com/CUBRID/cubrid/pull/8504#pullrequestreview-..."
 }
 ```
 
-Record `report_url` and `comment_url` from the verified publication step (empty string only when local-only or publication failed). Record `approval_url` from the verified [approval](pr-publication.md#approve-a-clean-review), or an empty string when no approval was submitted. `blocking_count` counts confirmed `P0`/`P1`/`P2` defects (and `>= 1` when `follow_up_required` is `true` for a material unresolved risk), while `minor_findings` lists concise `P3` or non-blocking improvements. `approval_url`, `blocking_count`, and `minor_findings` are optional for backward compatibility, so `schema_version` stays 1.
+Record `report_url` and `comment_url` from the verified publication step (empty string only when local-only or publication failed). Record `review_event` (`"APPROVE"`, `"REQUEST_CHANGES"`, or `""`) and `review_url` from the verified [formal review submission](pr-publication.md#submit-the-formal-review-approve-or-request_changes), and set `approval_url` to the verified `APPROVE` URL (or an empty string when no `APPROVE` was submitted). `blocking_count` counts confirmed `P0`/`P1`/`P2` defects (and `>= 1` when `follow_up_required` is `true` for a material unresolved risk), while `minor_findings` lists concise `P3` or non-blocking improvements. `review_event`, `review_url`, `approval_url`, `blocking_count`, and `minor_findings` are optional for backward compatibility, so `schema_version` stays 1.

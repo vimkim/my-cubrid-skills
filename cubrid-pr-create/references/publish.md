@@ -125,7 +125,21 @@ Fetch the resulting PR and compare its decoded body with the uploaded file; also
 verify its target, source revision, title when applicable, and expected status.
 Report the PR URL, completed operations, and any failure. Record the resulting PR
 identity and published content fingerprints in the context; these are execution
-results, not authorization for future changes. If triggering or waiting on PR
+results, not authorization for future changes.
+
+For a newly created Draft PR (`operation == "create"`) tied to a `CBRD-*` ticket,
+run the forward-only JIRA lifecycle transition best-effort right after the PR is
+verified (using `cubrid-jira` if installed):
+
+1. Check live status (`cubrid-jira jql "key = $ticket" --fields status --max 1 --output json`)
+   and offered transitions (`cubrid-jira transition "$ticket" --output json`).
+2. Only when status is `Confirmed` and `Start Analysis` → `Analysis` is offered,
+   run `cubrid-jira transition "$ticket" --to "Start Analysis" --yes --output json`.
+3. If the issue is already `Analysis` or later (never move backward), `Open`
+   (never auto-triage), `Start Analysis` is unavailable, or `cubrid-jira` fails,
+   skip without failing PR publication and report the skipped/failed reason.
+
+If triggering or waiting on PR
 `gha-ci` is part of or follows publication, invoke `cubrid-ci-trigger` so TC
 baseline checks, `/run` concurrency guards, `cubrid-ci-watch` registration, and
 event-driven waiting apply instead of posting `/run` ad hoc. For a TC-only

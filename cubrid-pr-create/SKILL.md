@@ -168,7 +168,7 @@ Keep resume metadata in `context_file`, separate from the uploaded body:
   creation or existing body update, and title change only when proposed. Add docs
   integration (files included, rebase/fast-forward merge, push) only when the
   contract above leaves it unauthorized; otherwise record its completed result.
-  For creation, include the default `vimkim` assignment in the proposal.
+  For creation, include the default `vimkim` assignment in the proposal, and for `CBRD-*` tickets include the forward-only JIRA transition (`Confirmed` → `Analysis` via `cubrid-jira transition <TICKET> --to "Start Analysis" --yes`, skipped if already `Analysis` or later, `Open`, or unavailable).
 
 The context is a proposal, not a durable approval token. When confirmed publication
 begins, record the body/explanation fingerprints for that attempt. Record operation

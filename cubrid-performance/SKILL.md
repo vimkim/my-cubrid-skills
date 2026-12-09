@@ -37,9 +37,9 @@ Treat imported benchmark numbers as context until their workload, environment, a
 
 Read [experiments.md](references/experiments.md) before preparing builds, workload state, or performance comparisons.
 Use `cubrid-build` and the live preset-aware `just` interface for engine builds.
-Performance measurement warrants an optimized preset, normally `release_gcc` when available.
-`release_gcc` and `release_clang` disable unit-test options. `release_gcc_nounit` remains compatible with existing measurement workflows.
-`release_gcc_unit` enables only `UNIT_TEST_OOS`, `UNIT_TEST_SPAGE`, and `UNIT_TEST_PAGE_BUFFER` for optimized unit tests. `UNIT_TESTS` and the other known test options stay off. This preset enables instrumentation and is unsuitable for final timing runs.
+Performance measurement warrants an optimized preset, normally `vimkim_release_gcc` when available.
+`vimkim_release_gcc` and `vimkim_release_clang` disable unit-test options. The plain `release_gcc` and `release_clang` match `build.sh` instead; use them only to measure a `build.sh` build, and do not compare their results with `vimkim_release_gcc` results.
+`vimkim_release_gcc_unit` enables only `UNIT_TEST_OOS`, `UNIT_TEST_SPAGE`, and `UNIT_TEST_PAGE_BUFFER` for optimized unit tests. `UNIT_TESTS` and the other known test options stay off. This preset enables instrumentation and is unsuitable for final timing runs.
 After a preset definition changes, reconfigure before building. See `~/my-cubrid/docs/cmake-presets.md` for cache migration.
 Check actual optimization, assertions, symbols, install prefix, and loaded runtime.
 Keep debugger and sanitizer builds separate from final timing builds.

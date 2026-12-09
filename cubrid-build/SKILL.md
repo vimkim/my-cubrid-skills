@@ -21,14 +21,14 @@ Confirm it is a CUBRID source tree by checking for `CMakeLists.txt` and `src/`.
 
 Use the preset requested by the user. Otherwise use:
 
-- `debug_gcc` for normal development, debugging, fixes, and tests.
-- `release_gcc` for an explicitly requested performance measurement or benchmark. It disables unit-test options and instrumentation.
-- `release_gcc_unit` for RelWithDebInfo with only `UNIT_TEST_OOS`, `UNIT_TEST_SPAGE`, and `UNIT_TEST_PAGE_BUFFER` enabled. It enables instrumentation. `UNIT_TESTS` and the other known test options stay off.
+- `vimkim_debug_gcc` for normal development, debugging, fixes, and tests.
+- `vimkim_release_gcc` for an explicitly requested performance measurement or benchmark. It disables unit-test options and instrumentation.
+- `vimkim_release_gcc_unit` for RelWithDebInfo with only `UNIT_TEST_OOS`, `UNIT_TEST_SPAGE`, and `UNIT_TEST_PAGE_BUFFER` enabled. It enables instrumentation. `UNIT_TESTS` and the other known test options stay off.
 - Another preset only when the user or task explicitly requires it.
 
 The preset must appear in `cmake --list-presets=configure`. Never invent a preset name.
 
-`release_clang` also disables unit-test options. `release_gcc_nounit` remains available for existing benchmark workflows.
+Presets with plain names, such as `debug_gcc`, `release_gcc`, and `release_clang`, match what `build.sh` passes to CMake on `develop` and have no personal settings. Use them only to reproduce a `build.sh` build. `vimkim_release_clang` is the Clang benchmark preset; it also disables unit-test options.
 After a preset definition changes, run `just configure` before building. Preset selection or `just build` alone does not apply the new cache values.
 For a fresh cache or preset details, read `~/my-cubrid/docs/cmake-presets.md`.
 
@@ -47,13 +47,13 @@ If any are missing, or if this is a newly-created worktree, use the global prepa
 just -f "$HOME/my-cubrid/cubrid-justfiles/justfile" -d . prepare-build
 ```
 
-This stows the live personal just modules, prepares the environment, and selects `debug_gcc`. If another preset was explicitly requested, select it after preparation:
+This stows the live personal just modules, prepares the environment, and selects `vimkim_debug_gcc`. If another preset was explicitly requested, select it after preparation:
 
 ```bash
-just preset release_gcc
+just preset vimkim_release_gcc
 ```
 
-Replace `release_gcc` with the requested preset. Then finish the initial configuration and build:
+Replace `vimkim_release_gcc` with the requested preset. Then finish the initial configuration and build:
 
 ```bash
 direnv exec . just configure-build

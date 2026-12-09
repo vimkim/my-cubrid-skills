@@ -30,7 +30,7 @@ Engine work on CUBRID spans JIRA triage, multi-submodule worktrees, preset CMake
 
 `my-cubrid-skills` packages those workflows as composable, contract-driven `SKILL.md` modules built around three engineering boundaries:
 
-- **Explicit human gates on external writes**: PR creation ([`cubrid-pr-create`](cubrid-pr-create/SKILL.md)) persists a draft body for review before opening or updating GitHub PRs; final merges ([`cubrid-pr-merge`](cubrid-pr-merge/SKILL.md)) are strictly user-invoked with squash commit previews.
+- **Explicit human gates on external writes**: PR creation ([`cubrid-pr-create`](cubrid-pr-create/SKILL.md)) persists a draft body for review before opening or updating GitHub PRs; final merges ([`cubrid-pr-merge`](cubrid-pr-merge/SKILL.md)) are strictly user-invoked and execute immediately once all checks and linted squash commit messages pass.
 - **Read-only diagnostics decoupled from side effects**: Snapshot CI analysis ([`cubrid-ci-analyze`](cubrid-ci-analyze/SKILL.md)) never triggers workflows, while workflow dispatch ([`cubrid-ci-trigger`](cubrid-ci-trigger/SKILL.md)) enforces duplicate/rerun guards independently.
 - **Isolated verification & atomic sync**: Local tests run through native `cubrid-testkit` with ordered artifact verdicts rather than guessed exit codes, and skill installation uses isolated staging with ownership tracking and recoverable pruning.
 
@@ -41,7 +41,7 @@ Engine work on CUBRID spans JIRA triage, multi-submodule worktrees, preset CMake
 3. **Build & Focused Testkit**: Configure preset builds and run `ctest` ([`cubrid-build`](cubrid-build/SKILL.md)), then verify focused SQL, medium, or shell cases ([`cubrid-test-sql-run`](cubrid-test-sql-run/SKILL.md), [`cubrid-test-medium-run`](cubrid-test-medium-run/SKILL.md), [`cubrid-test-shell-run`](cubrid-test-shell-run/SKILL.md)).
 4. **2-Step Draft PR**: Persist the Korean PR body and resume metadata in `my-cubrid-docs`, review or edit, and publish only after confirmation ([`cubrid-pr-create`](cubrid-pr-create/SKILL.md)).
 5. **Review & CI Analyze**: Run budgeted specialist code reviews ([`cubrid-code-review`](cubrid-code-review/SKILL.md)), trigger or rerun `gha-ci` safely ([`cubrid-ci-trigger`](cubrid-ci-trigger/SKILL.md)), and attribute exact-commit failures ([`cubrid-ci-analyze`](cubrid-ci-analyze/SKILL.md)).
-6. **User-Invoked Merge**: Preview squash commit messages for the engine PR and linked testcase PRs, merge changed TC PRs, close unchanged ones, refresh the TC gate, and merge the engine PR on confirmation ([`cubrid-pr-merge`](cubrid-pr-merge/SKILL.md)).
+6. **User-Invoked Merge**: Check readiness, write and lint squash commit messages for the engine PR and linked testcase PRs, and immediately merge changed TC PRs, close unchanged ones, refresh the TC gate, and merge the engine PR (or post the `@mhoh3963` force-merge request) when `ready: true` ([`cubrid-pr-merge`](cubrid-pr-merge/SKILL.md)).
 
 ---
 
@@ -72,7 +72,7 @@ Engine work on CUBRID spans JIRA triage, multi-submodule worktrees, preset CMake
 | [`cubrid-code-review`](cubrid-code-review/SKILL.md) | Review pinned PRs or diffs with budgeted specialists across C/C++, concurrency, storage I/O, recovery, and HA, with evidence-backed reports and handoffs |
 | [`cubrid-ci-trigger`](cubrid-ci-trigger/SKILL.md) | Trigger, rerun, or wait on GitHub Actions `gha-ci` for supported CUBRID PRs with duplicate-cancellation prevention |
 | [`cubrid-ci-analyze`](cubrid-ci-analyze/SKILL.md) | Collect exact-commit GitHub Actions evidence with `cubrid-ci`, add testcase-history context, and write failure-analysis reports |
-| [`cubrid-pr-merge`](cubrid-pr-merge/SKILL.md) | User-invoked: preview squash commit messages, then merge changed TC PRs, close unchanged ones, refresh the TC gate, and merge the engine PR after confirmation |
+| [`cubrid-pr-merge`](cubrid-pr-merge/SKILL.md) | User-invoked: check readiness, lint squash commit messages, then immediately merge changed TC PRs, close unchanged ones, refresh the TC gate, and merge the engine PR (or request force merge) without commit-message confirmation |
 | [`cubrid-pr-patrol`](cubrid-pr-patrol/SKILL.md) | Supervise open CUBRID PR CI/lint failures in a Herdr Commander foreground loop, dispatching fixes to existing or new `CBRD-XXXXX-pr-YYYY` Space Leads until CI passes |
 
 ### 4. Reference & Operations

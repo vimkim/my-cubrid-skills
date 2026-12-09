@@ -26,7 +26,7 @@ Read [Workflow policy](../cubrid-common/SKILL.md#workflow-policy), [Testcase lif
 pr-final-merge-handoff plan --pr "$PR" --json
 ```
 
-Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data.review_threads`, `data.review_ready`, `data.message_blockers`, and `data.blockers`:
+Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data.review_threads`, `data.review_comments`, `data.acknowledged_review_comments`, `data.review_ready`, `data.message_blockers`, and `data.blockers`:
 
 - **Path A (Green CI)**: when `data.review_ready` is `true` (only `data.message_blockers` remain), continue with Steps 3–6 below.
 - **Path B (Force-merge branch)**: when `plan` is blocked only by failed/missing `gha-ci` suite checks (or `Check TC PRs` + `gha-ci`) and not by `ownership` or an already-green CI, switch to **Path B (`force-merge-plan`)**:
@@ -42,6 +42,7 @@ Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data
   3. Handle blockers from `force-merge-plan`:
      - Non-`develop` base (`feature/*`, etc.): stop — automated force-merge only targets `develop`.
      - `unresolved review thread(s)`: **every** unresolved review thread (including bot threads such as Greptile, whether replied or not) blocks automated force-merge. Run `resolve-greptile-comments` for Greptile threads and ask the user to resolve human threads before requesting.
+     - `unaddressed review/conversation comment(s)` (`data.review_comments`): `force-merge-plan` also checks top-level review bodies (`APPROVED`, `COMMENTED`, `CHANGES_REQUESTED` with substantive content) and non-bot PR conversation comments on both the engine PR and changed TC PRs. Show every item in `data.review_comments` (`repo`#`pr`, `id`, `kind`/`state`, `author`, `created_at`, `url`, `excerpt`; fetch the full body if truncated). Stop until addressed by a reply or non-base-merge code commit, OR — only when the user explicitly confirms in this session that specific items are already handled or intentionally waived — pass `--ack-review-comment <ID|URL>` (never auto-acknowledge).
      - `approval predates non-develop-merge commit(s)`: warn the user explicitly — `@mhoh3963`'s automated check requires approval after the last non-`develop`-merge code commit (except `submodule_pointer_only` PRs, which merge without review). **Never** automatically re-request an `APPROVED` reviewer (`cubrid-vimkim.md`).
      - `likely_new failure(s)` / `build (release)` failure / `lint check` failure: stop — cannot request force merge.
      - `existing_request.state == "pending"`: report the pending comment URL (`24/7 check every 30 minutes`, or `weekdays 07~15 KST` for `.github/`/`.circleci/`/`Jenkinsfile` changes; contact `@mhoh3963` on Teams if urgent); warn the user not to edit the request comment (editing withdraws it) and not to push commits after requesting (commits invalidate merge); pass `--allow-re-request` only if the user explicitly wants a new comment.
@@ -50,17 +51,17 @@ Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data
      - `ci_config_changed`: warn that `.github/`, `.circleci/`, or `Jenkinsfile` changes only merge weekdays 07:00–15:00 KST (Teams `@mhoh3963` if urgent).
      - If a TC PR is on a branch other than `tc/pr-<N>`, pass `--extra-tc-link <URL>`.
   4. Write and lint squash commit message files (`lint-message`) per Step 3 for the engine PR and any changed TC PRs so the comment includes ready-to-use commit message drafts (optional if the user prefers the script's automatic PR summary; default is to include linted drafts).
-  5. Re-run `force-merge-plan` with `--message` (when provided) and `--ctest-note` / `--extra-tc-link` / `--waive-reviewer` if applicable, require `data.ready == true`, and record `$FINGERPRINT`. Show the user:
+  5. Re-run `force-merge-plan` with `--message` (when provided) and `--ctest-note` / `--extra-tc-link` / `--waive-reviewer` / `--ack-review-comment` if applicable, require `data.ready == true`, and record `$FINGERPRINT`. Show the user:
      - The approval checker output for every PR (omitted for engine PR when `submodule_pointer_only`).
      - The exact `data.comment_body` verbatim (to be posted as a **new Conversation comment** on `CUBRID/cubrid#<PR>`).
      - Note that linked TC PRs remain open for `@mhoh3963`'s script to merge TC PRs first and then the engine PR.
-  6. Ask the user to confirm. On confirmation, run once:
+  6. Ask the user to confirm. On confirmation, run once (with the same `--waive-reviewer` / `--ack-review-comment` flags as the confirmed plan):
      ```bash
      pr-final-merge-handoff force-merge-request --pr "$PR" --yes --expect-fingerprint "$FINGERPRINT" [--message engine="$ENGINE_FILE" ...]
      ```
   7. Report the posted comment URL and note that `@mhoh3963`'s automated script runs every 30 minutes 24/7 (weekdays 07:00–15:00 KST for CI config changes; contact `@mhoh3963` on Teams if urgent), and warn against editing the request comment or pushing further commits. After `@mhoh3963` merges the PR, run `pr-final-merge-handoff cleanup --pr "$PR" --jira-resolve-fixed` to inspect any post-merge follow-up comments (e.g., manual update notices) and clean up worktrees, `work-tracker`, and JIRA.
 
-Otherwise in Path A, handle `data.message_blockers` and `unresolved review thread(s)`:
+Otherwise in Path A, handle `data.message_blockers`, `unresolved review thread(s)`, and `unaddressed review/conversation comment(s)`:
 
 - `squash message required (--message KEY=FILE)` (`data.message_blockers`) names one pull that the handoff merges and the `KEY` for its message. Step 3 writes it.
 - `unresolved review thread(s)` means GitHub will refuse that merge (`All comments must be resolved`). Settle this before any testcase PR changes, because the handoff merges the TC PRs first. The user resolves review threads personally; agents reply and leave them unresolved ([Review thread ownership](../cubrid-common/references/cubrid-vimkim.md#review-thread-ownership)). For each entry in `data.review_threads`, show the user its PR, path, first author, URL, and whether the latest reply addresses it:
@@ -76,6 +77,7 @@ Otherwise in Path A, handle `data.message_blockers` and `unresolved review threa
   ```
 
   A thread without an answer goes back to the user; the skill ends until it is addressed.
+- `unaddressed review/conversation comment(s)` (`data.review_comments`) covers substantive top-level review bodies (including `APPROVED` reviews that contain requested changes, `COMMENTED`, and `CHANGES_REQUESTED`) and non-bot PR conversation comments on the engine PR and changed TC PRs. For each entry in `data.review_comments`, show the user its `repo`#`pr`, `id`, `kind`/`state`, `author`, `created_at`, `url`, and `excerpt` (fetch the full review/comment body if `excerpt` is truncated so no requested changes inside an `APPROVED` body are missed). Never silently skip or auto-acknowledge these items: wait for a reply or non-base-merge code commit and re-run `plan`, OR — only when the user explicitly confirms in this session — pass `--ack-review-comment <ID|URL>` (`review:<ID>`, `comment:<ID>`, `OWNER/REPO#N:(review|comment):<ID>`, or the full `#pullrequestreview-<ID>` / `#issuecomment-<ID>` URL) to both `plan` and `execute`.
 
 Every other blocker stops the skill: report it with the approval checker output and end. `--waive-reviewer LOGIN` waives `LOGIN` on the engine PR only; `--waive-reviewer OWNER/REPO#N:LOGIN` waives `LOGIN` on that PR only (used only when the user names the reviewer, and the PR for a TC PR, in this session). A TC PR blocker `no remaining approval (waivers cannot replace it)` cannot be waived.
 
@@ -105,7 +107,7 @@ Run the plan again with every message:
 pr-final-merge-handoff plan --pr "$PR" --message engine="$ENGINE_FILE" --message cubrid-testcases="$TC_FILE"
 ```
 
-Pass only the keys from step 2. Require `ready` with no blockers and an empty `review_threads`. Record the `fingerprint` line as `$FINGERPRINT`. It digests what the confirmation covers: each pull's head and action, every squash message, and the waivers. Show the user, in this order:
+Pass only the keys from step 2. Require `ready` with no blockers and empty `review_threads` and `review_comments`. Record the `fingerprint` line as `$FINGERPRINT`. It digests what the confirmation covers: each pull's head and action, every squash message, the waivers, and any `--ack-review-comment` acknowledgments. Show the user, in this order:
 
 1. The approval checker output for every PR.
 2. Each squash message exactly as it will land, labeled with its repository and PR number.
@@ -121,7 +123,7 @@ After the user confirms, run once:
 pr-final-merge-handoff execute --pr "$PR" --yes --expect-fingerprint "$FINGERPRINT" --message engine="$ENGINE_FILE" --message cubrid-testcases="$TC_FILE"
 ```
 
-Use the same `--message` and `--waive-reviewer` arguments as the confirmed plan. The confirmation can come long after the plan, so `execute` inspects all three repositories again first and stops before any GitHub change when the handoff is not `ready` (for example, a TC PR that now conflicts) or its fingerprint differs from `$FINGERPRINT` (a push, a message edit, or a waiver change after confirmation). Either stop goes back to step 4 for a new plan and a new confirmation. Other PRs landing on a target branch do not change the fingerprint; each merge instead requires live mergeability. During execution, the tool reruns the approval checker before each change, merges with the confirmed title and body, waits for a passing gate rerun, and stops when a pull changes or becomes unmergeable.
+Use the same `--message`, `--waive-reviewer`, and `--ack-review-comment` arguments as the confirmed plan. The confirmation can come long after the plan, so `execute` inspects all three repositories again first and stops before any GitHub change when the handoff is not `ready` (for example, a TC PR that now conflicts) or its fingerprint differs from `$FINGERPRINT` (a push, a message edit, a waiver change, or an acknowledgment change after confirmation). Either stop goes back to step 4 for a new plan and a new confirmation. Other PRs landing on a target branch do not change the fingerprint; each merge instead requires live mergeability. During execution, the tool reruns the approval checker before each change, merges with the confirmed title and body, waits for a passing gate rerun, and stops when a pull changes or becomes unmergeable.
 
 ## 6. Report
 

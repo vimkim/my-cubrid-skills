@@ -41,7 +41,7 @@ Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data
      ```
   3. Handle blockers from `force-merge-plan`:
      - Non-`develop` base (`feature/*`, etc.): stop — automated force-merge only targets `develop`.
-     - `unresolved review thread(s)`: **every** unresolved review thread (including bot threads such as Greptile, whether replied or not) blocks automated force-merge. Run `resolve-greptile-comments` for Greptile threads and ask the user to resolve human threads before requesting.
+     - `unresolved review thread(s)`: **every** unresolved review thread (including bot threads such as Greptile, whether replied or not) blocks automated force-merge. **Never manually resolve replied Greptile threads**: run `resolve-greptile-comments` first (it posts `@greptileai review this` so Greptile resolves its own threads), then ask the user to resolve human threads and any Greptile threads still left unresolved after the re-review before requesting.
      - `unaddressed review/conversation comment(s)` (`data.review_comments`): `force-merge-plan` also checks top-level review bodies (`APPROVED`, `COMMENTED`, `CHANGES_REQUESTED` with substantive content) and non-bot PR conversation comments on both the engine PR and changed TC PRs. Show every item in `data.review_comments` (`repo`#`pr`, `id`, `kind`/`state`, `author`, `created_at`, `url`, `excerpt`; fetch the full body if truncated). Stop until addressed by a reply or non-base-merge code commit, OR — only when the user explicitly confirms in this session that specific items are already handled or intentionally waived — pass `--ack-review-comment <ID|URL>` (never auto-acknowledge).
      - `approval predates non-develop-merge commit(s)`: warn the user explicitly — `@mhoh3963`'s automated check requires approval after the last non-`develop`-merge code commit (except `submodule_pointer_only` PRs, which merge without review). **Never** automatically re-request an `APPROVED` reviewer (`cubrid-vimkim.md`).
      - `likely_new failure(s)` / `build (release)` failure / `lint check` failure: stop — cannot request force merge.
@@ -70,7 +70,7 @@ Otherwise in Path A, handle `data.message_blockers`, `unresolved review thread(s
   gh api graphql -f query='query($id: ID!) { node(id: $id) { ... on PullRequestReviewThread { comments(last: 3) { nodes { author { login } body } } } } }' -f id="$THREAD_ID"
   ```
 
-  For replied Greptile threads, offer `resolve-greptile-comments`: it requests a Greptile re-review so Greptile resolves its own threads. Ask the user to resolve every other answered thread on GitHub, then run the plan again. Only when the user explicitly asks in this session to resolve a named thread for them, resolve that thread alone:
+  **Never manually resolve replied Greptile threads**: first run `resolve-greptile-comments` (it posts `@greptileai review this` so Greptile resolves its own threads). Ask the user to resolve every answered human thread and any Greptile thread still unresolved after the re-review on GitHub, then run the plan again. Only when the user explicitly asks in this session to resolve a named human thread or a post-re-review leftover Greptile thread for them, resolve that thread alone:
 
   ```bash
   gh api graphql -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }' -f id="$THREAD_ID"

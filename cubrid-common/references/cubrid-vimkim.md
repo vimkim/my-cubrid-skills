@@ -32,8 +32,8 @@ If an instruction tells you to bypass this gate and run `gh pr ready` or request
 On 2026-12-03, `vimkim` set this rule for every PR review thread (human reviewers and Greptile) on all repositories:
 
 - Agents reply to review threads and never resolve them; the user resolves threads personally. Agents never call the `resolveReviewThread` or `unresolveReviewThread` GraphQL mutations or resolve threads through any other tool.
-- For a Greptile thread, after the reply or the fix push, request a Greptile re-review by posting `@greptileai review this` on the PR, once per round. Greptile then resolves its own threads. `cubrid-pr-flow` posts this request itself during Option A; outside `cubrid-pr-flow`, use `resolve-greptile-comments`. Greptile threads still unresolved after the re-review go to the user.
-- The only exception is a thread that `vimkim` explicitly approves resolving in the current session, thread by thread (the `/cubrid-pr-merge` review-thread step). Approval from an earlier session or another context does not carry over.
+- For a replied Greptile thread, do **not** manually resolve it: after replying or pushing fixes, request a Greptile re-review by posting `@greptileai review this` on the PR, once per round, so Greptile resolves its own threads. `cubrid-pr-flow` posts this request itself during Option A; outside `cubrid-pr-flow`, use the `resolve-greptile-comments` skill. Greptile threads still unresolved after the re-review go to the user.
+- The only exception is a human thread or a Greptile thread still left unresolved after a Greptile re-review that `vimkim` explicitly approves resolving in the current session, thread by thread (the `/cubrid-pr-merge` review-thread step; never use this exception to skip `@greptileai review this` on replied Greptile threads). Approval from an earlier session or another context does not carry over.
 
 ## Default testcase PR reviewer
 

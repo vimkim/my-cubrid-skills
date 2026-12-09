@@ -1,6 +1,6 @@
 ---
 name: cubrid-pr-merge
-description: "Check readiness for a CUBRID engine PR that the user opened and is assigned to, and its tc/pr-N testcase PRs, write and lint squash commit messages, and immediately execute either the green-CI self-merge handoff or an @mhoh3963 force-merge request comment when ready without pausing for commit-message confirmation."
+description: "Check readiness for a CUBRID engine PR that the user opened and is assigned to, and its tc/pr-N testcase PRs, write and lint squash commit messages, and immediately execute either the green-CI self-merge handoff (with automatic post-merge JIRA Resolved transition, work-tracker completion, and worktree cleanup) or an @mhoh3963 force-merge request comment when ready without pausing for commit-message confirmation."
 argument-hint: "<engine PR number>"
 disable-model-invocation: true
 ---
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Run the final merge handoff of one `CUBRID/cubrid` PR (`pr-final-merge-handoff`), supporting both paths:
 
-- **Path A (Green CI self-merge)**: when `plan` shows all required CI passed, reviews/threads/comments are clear, and linted squash commit messages are ready (`ready: true`, zero blockers), immediately run `execute` (TC PRs -> `Check TC PRs` -> engine PR) without pausing for commit-message confirmation.
+- **Path A (Green CI self-merge)**: when `plan` shows all required CI passed, reviews/threads/comments are clear, and linted squash commit messages are ready (`ready: true`, zero blockers), immediately run `execute` (TC PRs -> `Check TC PRs` -> engine PR) and then run post-merge cleanup (`work-tracker` completion, implementation worktree removal, and JIRA `Resolved (Fixed)` transition when no other open PRs or open EPIC sub-tasks remain) without pausing for confirmation.
 - **Path B (`@mhoh3963` automated force-merge request, `develop` target only)**: when required `gha-ci` failed solely due to PR-unrelated causes (`cubrid-tc-health` `likely_new == 0`, excluding `build (release)` and lint failures), OR the PR changes only `unit_tests/` files (with GitHub lint checks + local `ctest` passed), OR the PR changes only tracked submodule pointers (`cubridmanager`, `cubrid-jdbc`, `cubrid-cci`), once `force-merge-plan` reports `ready: true` (zero blockers) with linted squash commit message drafts, immediately run `force-merge-request` (keeping TC PRs open for `@mhoh3963`) without pausing for comment-draft confirmation.
 
 Take the engine PR number from `$ARGUMENTS`. If it is missing, ask for it.
@@ -62,7 +62,7 @@ Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data
   7. Report:
      - The approval checker output for every PR (omitted for engine PR when `submodule_pointer_only`).
      - The posted comment URL and the posted `data.comment_body` verbatim (so the user sees the commit message drafts that were posted).
-     - That linked TC PRs remain open for `@mhoh3963`'s script to merge TC PRs first and then the engine PR, and that `@mhoh3963`'s automated script runs every 30 minutes 24/7 (weekdays 07:00–15:00 KST for CI config changes; contact `@mhoh3963` on Teams if urgent), with a warning against editing the request comment or pushing further commits. After `@mhoh3963` merges the PR, run `pr-final-merge-handoff cleanup --pr "$PR" --jira-resolve-fixed` to inspect any post-merge follow-up comments (e.g., manual update notices) and clean up worktrees, `work-tracker`, and JIRA.
+     - That linked TC PRs remain open for `@mhoh3963`'s script to merge TC PRs first and then the engine PR, and that `@mhoh3963`'s automated script runs every 30 minutes 24/7 (weekdays 07:00–15:00 KST for CI config changes; contact `@mhoh3963` on Teams if urgent), with a warning against editing the request comment or pushing further commits. After `@mhoh3963` merges the PR, run `pr-final-merge-handoff cleanup --pr "$PR" --jira-resolve-fixed --apply` to inspect any post-merge follow-up comments (e.g., manual update notices) and clean up worktrees, `work-tracker`, and JIRA.
 
 Otherwise in Path A, handle `data.message_blockers`, `unresolved review thread(s)`, and `unaddressed review/conversation comment(s)`:
 
@@ -124,18 +124,34 @@ pr-final-merge-handoff execute --pr "$PR" --yes --expect-fingerprint "$FINGERPRI
 
 Use the same `--message`, `--waive-reviewer`, and `--ack-review-comment` arguments as the verified plan in Step 4. `execute` inspects all three repositories again first and stops before any GitHub change when the handoff is not `ready` (for example, a TC PR that now conflicts) or its fingerprint differs from `$FINGERPRINT` (a push, a message edit, a waiver change, or an acknowledgment change between `plan` and `execute`). If `execute` stops on a fingerprint mismatch or a newly introduced blocker, report it and stop (returning to Step 4 to re-verify before retrying). Other PRs landing on a target branch do not change the fingerprint; each merge instead requires live mergeability. During execution, the tool reruns the approval checker before each change, merges with the linted title and body, waits for a passing gate rerun, and stops when a pull changes or becomes unmergeable.
 
-## 6. Report
+## 6. Post-merge cleanup and report
+
+First confirm the engine PR state with `gh pr view "$PR" --repo CUBRID/cubrid --json state,mergeCommit`. On execution failure, report which TC changes already landed and the remaining blocker from the tool output; keep the remaining branches and run a new plan before any retry (do not run cleanup).
+
+When `execute` succeeded:
+
+1. For each ticket extracted from the PR, check whether it still has another open PR or open EPIC sub-task:
+   ```bash
+   gh pr list --repo CUBRID/cubrid --state open --search "$TICKET" --json number,title
+   cubrid-jira jql "parent = $TICKET AND status NOT IN (Closed, Resolved)" --max 1 --output json
+   ```
+2. Run cleanup automatically from a neutral working directory outside the implementation worktree (so `cubrid-worktree delete` succeeds cleanly):
+   - **Normal engine PR merge (`MERGED`) with no other open PRs and 0 open EPIC sub-tasks**:
+     ```bash
+     pr-final-merge-handoff cleanup --pr "$PR" --jira-resolve-fixed --apply
+     ```
+     This marks matching `work-tracker` items `done`, deletes non-review implementation worktrees, and walks each ticket to `Resolved (Fixed)` (`Confirmed`/`Analysis` → `Start Develop` → `Accept the fix` → `Check in fix --resolution Fixed`, deriving `guava` for `develop` or requiring `--fix-version VERSION` for unmapped bases when `Fix Version/s` is empty).
+   - **Other open PRs (e.g., backport) or open EPIC sub-tasks exist**: omit `--jira-resolve-fixed` and run local cleanup only:
+     ```bash
+     pr-final-merge-handoff cleanup --pr "$PR" --apply
+     ```
+     Report the remaining open PRs/sub-tasks without prematurely resolving the JIRA issue.
+   - **TC-only draft carrier PR closed without merge (`action == "close"`)**: run `pr-final-merge-handoff cleanup --pr "$PR" --apply`, and when no other open PRs or open EPIC sub-tasks exist, walk the ticket to `Resolved (Fixed)` via `cubrid-jira transition` per the `cubrid-jira` skill.
+3. Multi-ticket and follow-up `work-tracker` items stay safely in `tracker_candidates` (never closed automatically). If an unmapped non-`develop` base lacks `Fix Version/s`, `cleanup` stops JIRA writes before any transition—report the needed `--fix-version VERSION`. Pass `--jira-comment` only if the user also requested a JIRA comment.
 
 Report:
 
 1. The approval checker output for every PR.
 2. Each squash commit message that landed, labeled with its repository and PR number.
-3. Each journal entry (`merged` with its squash SHA, `closed`, gate `passed`) and the confirmed engine PR state from `gh pr view "$PR" --repo CUBRID/cubrid --json state,mergeCommit`. On failure, report which TC changes already landed and the remaining blocker from the tool output; keep the remaining branches and run a new plan before any retry.
-
-Then show the cleanup preview:
-
-```bash
-pr-final-merge-handoff cleanup --pr "$PR" --jira-resolve-fixed
-```
-
-It walks each ticket to `Resolved` (`Fixed`) (`Confirmed`/`Analysis` → `Start Develop` → `Accept the fix` → `Check in fix --resolution Fixed`) per the `cubrid-jira` skill's "Resolve an issue after its fix merges" workflow: it derives `guava` for `develop` PRs and accepts `--fix-version VERSION` for other base branches (for tickets lacking `Fix Version/s`). Multi-ticket work-tracker items are held in `tracker_candidates` for manual review by default, and `--exclude-tracker ID` keeps a matched item open. This step stays preview-only and runs live writes (`--apply`, `--jira-comment`) only when the user asks, preserving multi-PR/backport, EPIC open sub-task, and local worktree-deletion boundaries.
+3. Each journal entry (`merged` with its squash SHA, `closed`, gate `passed`) and the confirmed engine PR state (`MERGED` / `CLOSED`).
+4. The cleanup results: JIRA before/after status, closed `work-tracker` IDs (plus any held `tracker_candidates`), deleted worktrees (or any deletion failure), and any `post_merge_comments` (e.g., manual update notices) or warnings.

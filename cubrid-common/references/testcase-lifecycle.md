@@ -65,7 +65,7 @@ GitHub does not provide a transaction across these repositories. Prepare and ver
 
 The engine's TC finalizer can close remaining TC PRs and delete `tc/pr-N` after the engine PR closes. Preserve changed cases through the TC merge before relying on that cleanup.
 
-After the fix lands, recommend the JIRA transitions per the `cubrid-jira` skill's "Resolve an issue after its fix merges" workflow.
+After the fix lands in `/cubrid-pr-merge` Path A, `/cubrid-pr-merge` automatically runs `pr-final-merge-handoff cleanup --pr <N> --jira-resolve-fixed --apply` (omitting `--jira-resolve-fixed` if other open PRs or open EPIC sub-tasks remain) per the `cubrid-jira` skill's "Resolve an issue after its fix merges" workflow. Elsewhere, recommend or run those transitions with user approval.
 
 ## TC-only changes (CI-carrier draft engine PR)
 

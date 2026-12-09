@@ -17,7 +17,7 @@ Each top-level directory with a `SKILL.md` is a skill (18 remaining in this coll
 - `cubrid-ci-analyze/` — exact-commit GitHub Actions evidence analysis with `cubrid-ci`
 - `cubrid-ci-trigger/` — trigger CUBRID CI suites on GitHub PRs
 - `cubrid-pr-create/` — GitHub PR creation with CBRD title format
-- `cubrid-pr-merge/` — user-invoked final merge handoff with linted squash commit messages (executes immediately when ready)
+- `cubrid-pr-merge/` — user-invoked final merge handoff with linted squash commit messages and automatic post-merge JIRA/work-tracker/worktree cleanup
 - `cubrid-pr-patrol/` — Herdr Commander foreground loop that monitors `my-cubrid-prs action` CI/lint failures, dispatches or spawns `CBRD-XXXXX-pr-YYYY` Space Leads, and supervises fixes through CI green
 - `cubrid-code-review/` — budgeted CUBRID PR code review with specialists
 - `cubrid-jira-issue-write/` — JIRA issue report writer

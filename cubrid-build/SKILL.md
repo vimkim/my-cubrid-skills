@@ -21,7 +21,8 @@ Confirm it is a CUBRID source tree by checking for `CMakeLists.txt` and `src/`.
 
 Use the preset requested by the user. Otherwise use:
 
-- `vimkim_debug_gcc` for normal development, debugging, fixes, and tests.
+- `vimkim_debug_gcc` for normal development, debugging, and fixes. It builds no unit tests, so `just ctest` finds none.
+- `vimkim_debug_gcc_unit` for building or running the unit tests: `vimkim_debug_gcc` with `UNIT_TEST_OOS`, `UNIT_TEST_SPAGE`, and `UNIT_TEST_PAGE_BUFFER` enabled. It enables instrumentation.
 - `vimkim_release_gcc` for an explicitly requested performance measurement or benchmark. It disables unit-test options and instrumentation.
 - `vimkim_release_gcc_unit` for RelWithDebInfo with only `UNIT_TEST_OOS`, `UNIT_TEST_SPAGE`, and `UNIT_TEST_PAGE_BUFFER` enabled. It enables instrumentation. `UNIT_TESTS` and the other known test options stay off.
 - Another preset only when the user or task explicitly requires it.
@@ -92,7 +93,7 @@ direnv exec . just configure-build-and-install
 
 ## 6. Run tests appropriate to the change
 
-Run the configured ctest tests (this recipe does not run CTP SQL/medium regression suites):
+Run the configured ctest tests (this recipe does not run CTP SQL/medium regression suites). Only a `_unit` preset configures any; under `vimkim_debug_gcc`, ctest reports `Total Tests: 0`:
 
 ```bash
 direnv exec . just test

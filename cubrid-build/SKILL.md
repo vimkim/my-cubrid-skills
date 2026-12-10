@@ -21,15 +21,15 @@ Confirm it is a CUBRID source tree by checking for `CMakeLists.txt` and `src/`.
 
 Use the preset requested by the user. Otherwise use:
 
-- `vimkim_debug_gcc` for normal development, debugging, and fixes. It builds no unit tests, so `just ctest` finds none.
-- `vimkim_debug_gcc_unit` for building or running the unit tests: `vimkim_debug_gcc` with `UNIT_TEST_OOS`, `UNIT_TEST_SPAGE`, and `UNIT_TEST_PAGE_BUFFER` enabled. It enables instrumentation.
-- `vimkim_release_gcc` for an explicitly requested performance measurement or benchmark. It disables unit-test options and instrumentation.
-- `vimkim_release_gcc_unit` for RelWithDebInfo with only `UNIT_TEST_OOS`, `UNIT_TEST_SPAGE`, and `UNIT_TEST_PAGE_BUFFER` enabled. It enables instrumentation. `UNIT_TESTS` and the other known test options stay off.
+- `debug_gcc` for normal development, debugging, and fixes. It matches `build.sh -m debug` and builds no unit tests, so `just ctest` finds none.
+- `debug_gcc_unit` for building or running the unit tests: `debug_gcc` with `UNIT_TEST_OOS`, `UNIT_TEST_SPAGE`, and `UNIT_TEST_PAGE_BUFFER` enabled. It enables instrumentation.
+- `release_gcc` for an explicitly requested performance measurement or benchmark. It disables unit-test options and instrumentation.
+- `release_gcc_unit` for RelWithDebInfo with the same unit tests as `debug_gcc_unit`. It enables instrumentation.
 - Another preset only when the user or task explicitly requires it.
 
 The preset must appear in `cmake --list-presets=configure`. Never invent a preset name.
 
-Presets with plain names, such as `debug_gcc`, `release_gcc`, and `release_clang`, match what `build.sh` passes to CMake on `develop` and have no personal settings. Use them only to reproduce a `build.sh` build. `vimkim_release_clang` is the Clang benchmark preset; it also disables unit-test options.
+All presets compile through ccache with an absolute compiler path. A `_noccache` preset, such as `debug_gcc_noccache`, compiles without ccache for compile-time measurements. The Clang presets name the compiler version: `debug_clang23` and `release_clang23` use Homebrew Clang 23, `debug_clang19` and `release_clang19` use system Clang 19.
 After a preset definition changes, run `just configure` before building. Preset selection or `just build` alone does not apply the new cache values.
 For a fresh cache or preset details, read `~/my-cubrid/docs/cmake-presets.md`.
 
@@ -48,13 +48,13 @@ If any are missing, or if this is a newly-created worktree, use the global prepa
 just -f "$HOME/my-cubrid/cubrid-justfiles/justfile" -d . prepare-build
 ```
 
-This stows the live personal just modules, prepares the environment, and selects `vimkim_debug_gcc`. If another preset was explicitly requested, select it after preparation:
+This stows the live personal just modules, prepares the environment, and selects `debug_gcc`. If another preset was explicitly requested, select it after preparation:
 
 ```bash
-just preset vimkim_release_gcc
+just preset release_gcc
 ```
 
-Replace `vimkim_release_gcc` with the requested preset. Then finish the initial configuration and build:
+Replace `release_gcc` with the requested preset. Then finish the initial configuration and build:
 
 ```bash
 direnv exec . just configure-build
@@ -93,7 +93,7 @@ direnv exec . just configure-build-and-install
 
 ## 6. Run tests appropriate to the change
 
-Run the configured ctest tests (this recipe does not run CTP SQL/medium regression suites). Only a `_unit` preset configures any; under `vimkim_debug_gcc`, ctest reports `Total Tests: 0`:
+Run the configured ctest tests (this recipe does not run CTP SQL/medium regression suites). Only a `_unit` preset configures any; under `debug_gcc`, ctest reports `Total Tests: 0`:
 
 ```bash
 direnv exec . just test

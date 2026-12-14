@@ -72,6 +72,8 @@ Since 2026-12-03, `/cubrid-pr-merge <PR>` integrates both handoff paths:
 
 Since 2026-12-09, invoking `/cubrid-pr-merge <PR>` directly authorizes running `execute` (Path A) or `force-merge-request` (Path B) immediately once all automated checks pass (`ready: true`, zero blockers, linted squash commit messages), removing the separate commit-message review/confirmation pause while keeping `disable-model-invocation: true` and stopping on any human-action blocker. Upon Path A merge success, `/cubrid-pr-merge <PR>` also automatically runs `pr-final-merge-handoff cleanup --pr <PR> --jira-resolve-fixed --apply` (resolving JIRA to `Resolved (Fixed)`, closing matching `work-tracker` items, and deleting non-review implementation worktrees), omitting `--jira-resolve-fixed` only when another open PR or open EPIC sub-task remains.
 
+Since 2026-12-14, `vimkim` records post-merge follow-up items (from `@mhoh3963` notices or reviewers, force merges included) in a `[post-merge-followups]` JIRA comment before resolving: verification items go to `후속:` `work-tracker` items, defect, cross-team, and doc items to linked separate issues, and a Resolved ticket is never walked backward (`hold` the resolve only when the fix's own scope is unfinished).
+
 Outside `/cubrid-pr-merge`, direct `vimkim` to run `/cubrid-pr-merge <PR>` once `pr-final-merge-handoff plan` or `force-merge-plan` readiness passes rather than proposing manual close/merge steps, requesting ad-hoc merge permission, or running `gh pr merge` directly on an engine PR.
 
 ## Interpret team-leader assignment

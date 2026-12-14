@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Run the final merge handoff of one `CUBRID/cubrid` PR (`pr-final-merge-handoff`), supporting both paths:
 
-- **Path A (Green CI self-merge)**: when `plan` shows all required CI passed, reviews/threads/comments are clear, and linted squash commit messages are ready (`ready: true`, zero blockers), immediately run `execute` (TC PRs -> `Check TC PRs` -> engine PR) and then run post-merge cleanup (`work-tracker` completion, implementation worktree removal, and JIRA `Resolved (Fixed)` transition when no other open PRs or open EPIC sub-tasks remain) without pausing for confirmation.
+- **Path A (Green CI self-merge)**: when `plan` shows all required CI passed, reviews/threads/comments are clear, and linted squash commit messages are ready (`ready: true`, zero blockers), immediately run `execute` (TC PRs -> `Check TC PRs` -> engine PR) and then run post-merge cleanup (`work-tracker` completion, implementation worktree removal, and JIRA `Resolved (Fixed)` transition when no other open PRs or open EPIC sub-tasks remain, after the post-merge follow-up gate in Step 6) without pausing for confirmation.
 - **Path B (`@mhoh3963` automated force-merge request, `develop` target only)**: when required `gha-ci` failed solely due to PR-unrelated causes (`cubrid-tc-health` `likely_new == 0`, excluding `build (release)` and lint failures), OR the PR changes only `unit_tests/` files (with GitHub lint checks + local `ctest` passed), OR the PR changes only tracked submodule pointers (`cubridmanager`, `cubrid-jdbc`, `cubrid-cci`), once `force-merge-plan` reports `ready: true` (zero blockers) with linted squash commit message drafts, immediately run `force-merge-request` (keeping TC PRs open for `@mhoh3963`) without pausing for comment-draft confirmation.
 
 Take the engine PR number from `$ARGUMENTS`. If it is missing, ask for it.
@@ -62,7 +62,7 @@ Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data
   7. Report:
      - The approval checker output for every PR (omitted for engine PR when `submodule_pointer_only`).
      - The posted comment URL and the posted `data.comment_body` verbatim (so the user sees the commit message drafts that were posted).
-     - That linked TC PRs remain open for `@mhoh3963`'s script to merge TC PRs first and then the engine PR, and that `@mhoh3963`'s automated script runs every 30 minutes 24/7 (weekdays 07:00–15:00 KST for CI config changes; contact `@mhoh3963` on Teams if urgent), with a warning against editing the request comment or pushing further commits. After `@mhoh3963` merges the PR, run `pr-final-merge-handoff cleanup --pr "$PR" --jira-resolve-fixed --apply` to inspect any post-merge follow-up comments (e.g., manual update notices) and clean up worktrees, `work-tracker`, and JIRA.
+     - That linked TC PRs remain open for `@mhoh3963`'s script to merge TC PRs first and then the engine PR, and that `@mhoh3963`'s automated script runs every 30 minutes 24/7 (weekdays 07:00–15:00 KST for CI config changes; contact `@mhoh3963` on Teams if urgent), with a warning against editing the request comment or pushing further commits. After `@mhoh3963` merges the PR, run the Step 6 cleanup. Its notice often lists follow-up items, and the cleanup gate classifies them before it resolves JIRA.
 
 Otherwise in Path A, handle `data.message_blockers`, `unresolved review thread(s)`, and `unaddressed review/conversation comment(s)`:
 
@@ -140,18 +140,44 @@ When `execute` succeeded:
      ```bash
      pr-final-merge-handoff cleanup --pr "$PR" --jira-resolve-fixed --apply
      ```
-     This marks matching `work-tracker` items `done`, deletes non-review implementation worktrees, and walks each ticket to `Resolved (Fixed)` (`Confirmed`/`Analysis` → `Start Develop` → `Accept the fix` → `Check in fix --resolution Fixed`, deriving `guava` for `develop` or requiring `--fix-version VERSION` for unmapped bases when `Fix Version/s` is empty).
+     This marks matching `work-tracker` items `done`, deletes non-review implementation worktrees, and walks each ticket to `Resolved (Fixed)` (`Confirmed`/`Analysis` → `Start Develop` → `Accept the fix` → `Check in fix --resolution Fixed`, deriving `guava` for `develop` or requiring `--fix-version VERSION` for unmapped bases when `Fix Version/s` is empty). It first classifies post-merge follow-up items; exit status 3 means the gate skipped the resolve (step 3).
    - **Other open PRs (e.g., backport) or open EPIC sub-tasks exist**: omit `--jira-resolve-fixed` and run local cleanup only:
      ```bash
      pr-final-merge-handoff cleanup --pr "$PR" --apply
      ```
      Report the remaining open PRs/sub-tasks without prematurely resolving the JIRA issue.
    - **TC-only draft carrier PR closed without merge (`action == "close"`)**: run `pr-final-merge-handoff cleanup --pr "$PR" --apply`, and when no other open PRs or open EPIC sub-tasks exist, walk the ticket to `Resolved (Fixed)` via `cubrid-jira transition` per the `cubrid-jira` skill.
-3. Multi-ticket and follow-up `work-tracker` items stay safely in `tracker_candidates` (never closed automatically). If an unmapped non-`develop` base lacks `Fix Version/s`, `cleanup` stops JIRA writes before any transition—report the needed `--fix-version VERSION`. Pass `--jira-comment` only if the user also requested a JIRA comment.
+3. **Follow-up gate.** Before any JIRA write, `cleanup` classifies the post-merge follow-up items that `@mhoh3963` (or a reviewer) left on the PR (`--followups gate`, the default). With `--jira-resolve-fixed`, a non-`info` item and no `--followups-plan` make it exit **3** and skip the resolve. On exit 3:
+   1. Show the user the `post-merge follow-ups` table from the output: item `id`, category, text, and suggested disposition.
+   2. Settle every item's disposition with the user, starting from these defaults:
+
+      | Category | Default disposition |
+      |---|---|
+      | `info` | `record-only` |
+      | `verify` | `tracker`: a `후속: PR #N ...` `work-tracker` item due in 7 days |
+      | `defect`, `crossteam`, `doc`, `review_followup` | `link` to a separate issue. Draft it with `cubrid-jira-issue-write`, create it only after the user approves it, and put its key in `ref` |
+      | `unknown` | ask the user |
+
+      Choose `hold` only when the original ticket's own scope is unfinished, meaning its fix still needs code under the same ticket. Follow-ups that arise after a finished fix take `record-only`, `tracker`, or `link`. A `hold` skips the resolve and leaves the ticket in `Develop` or `Handover`. The `cubrid-jira` skill's "Post-merge follow-ups" section says why a Resolved ticket is never walked backward.
+   3. Write the plan file in a new temporary directory, with one entry for every non-`info` item `id` in the table (`info` items default to `record-only`):
+
+      ```json
+      {"pr": 1234, "items": [{"id": "1", "disposition": "record-only", "ref": null, "note": "why"}]}
+      ```
+
+      `disposition` is `record-only`, `tracker`, `link`, or `hold`.
+   4. Rerun cleanup with the plan, and let it post the marker comment `[post-merge-followups] CUBRID/cubrid#N` on each ticket:
+
+      ```bash
+      pr-final-merge-handoff cleanup --pr "$PR" --jira-resolve-fixed --followups-plan "$PLAN" --jira-followup-comment --apply
+      ```
+
+      Without `--jira-resolve-fixed` (the open-PRs branch), cleanup never exits 3 but still prints the follow-ups; run the same command minus that flag so they are recorded. The run is done when it exits 0 and reports the posted marker comment, the added `tracker` items, and either the resolve or a warning that a `hold` skipped it.
+4. Multi-ticket and follow-up `work-tracker` items stay safely in `tracker_candidates` (never closed automatically). If an unmapped non-`develop` base lacks `Fix Version/s`, `cleanup` stops JIRA writes before any transition—report the needed `--fix-version VERSION`. Pass `--jira-comment` only if the user also requested a JIRA comment.
 
 Report:
 
 1. The approval checker output for every PR.
 2. Each squash commit message that landed, labeled with its repository and PR number.
 3. Each journal entry (`merged` with its squash SHA, `closed`, gate `passed`) and the confirmed engine PR state (`MERGED` / `CLOSED`).
-4. The cleanup results: JIRA before/after status, closed `work-tracker` IDs (plus any held `tracker_candidates`), deleted worktrees (or any deletion failure), and any `post_merge_comments` (e.g., manual update notices) or warnings.
+4. The cleanup results: JIRA before/after status, closed `work-tracker` IDs (plus any held `tracker_candidates`), deleted worktrees (or any deletion failure), each follow-up item's category and disposition (with the marker comment and any linked issue or `후속:` item), and any warnings.

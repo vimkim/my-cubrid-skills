@@ -10,8 +10,8 @@ sync-dry-run *args:
 
 # List installed skills
 list:
-    npx skills list -g --agent claude-code --agent codex
+    npx --yes skills@1.7.0 list -g --agent claude-code --agent codex
 
 # Remove a specific skill
 remove skill:
-    npx skills remove -g --yes {{ skill }}
+    npx --yes skills@1.7.0 remove -g --yes {{ skill }}

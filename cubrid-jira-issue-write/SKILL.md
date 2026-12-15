@@ -13,7 +13,7 @@ Before interpreting issue ownership or proposing an assignee, read [Workflow pol
 
 Apply the user's current instructions over this skill's writing defaults and the [company OPEN guideline](https://dev.cubrid.org/dev-process/jira/open). The guideline is a legacy baseline for JIRA terminology and templates; it is not a requirement to finish a design before triage. Look up its current contents when field details matter; do not depend on a temporary local copy.
 
-Add a one-line summary below the title. Preserve the team's four opening fields and explicit `AI-Generated Context` divider by default. These come from the user's request and the team's writing convention, rather than the official OPEN template. Keep the issue in concise, natural Korean 한다체, with English `##` headings and Korean `###` headings when needed. Explain unfamiliar terms once and retain identifiers as written. Follow an explicit user request to change the format.
+Add a one-line summary below the title. Preserve the team's four opening fields and horizontal rule divider (`---`) before `## Description` by default. These come from the user's request and the team's writing convention, rather than the official OPEN template. Keep the issue in concise, natural Korean 한다체, with English `##` headings and Korean `###` headings when needed. Explain unfamiliar terms once and retain identifiers as written. Follow an explicit user request to change the format.
 
 Read [artifact and publication rules](references/publication.md) before choosing the output path. That reference defines the destination task checkout, naming, character constraints, review, and publication steps. A request to review or draft an issue, revise this skill, or discuss its guidance does not authorize external publication.
 
@@ -62,8 +62,6 @@ State the decision needed from triage when it is useful. Propose an analysis own
 **이슈 수행 방안**: TBD - ANALYSIS 단계에서 해결 방안과 구현 범위를 결정한다.
 
 ---
-
-## AI-Generated Context
 
 ## Description
 

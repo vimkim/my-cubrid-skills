@@ -47,6 +47,18 @@ Each testcase repository has its own rulebook, and it overrides this collection,
 - A push to either `tc/pr-<N>` after a run makes that run stale for the final handoff (`run <id> did not test the pinned engine and testcase revisions`). This holds even when the run passed and the pushed content already exists on `develop`. Before the push, name the run that will cover the new TC heads; report a TC push as needing that run.
 - To pick up testcase fixes that landed on `develop`, sync instead of cherry-picking: merge `origin/develop` into both `tc/pr-<N>` branches. When the engine head lags `develop`, also bring the engine branch level with `develop` (a non-force merge unless the user asks for a rebase), then run `/run all`. A merge whose content equals `develop` keeps the TC PR at `changed_files: 0`. A cherry-pick of `develop` commits makes the TC PR carry changes (`changed_files > 0`), so it then needs ready-for-review status and an approval under the approval gate.
 
+### Resetting a `tc/pr-<N>` branch to its base
+
+- **Never force-push a bare base SHA** (such as `origin/develop` or `origin/<base>`) to `tc/pr-<N>`. When `head == base` (`0` commits ahead), GitHub immediately auto-closes the TC PR, breaking TC isolation and flipping `TC Merge Gate / Check TC PRs` to pass prematurely.
+- When resetting `tc/pr-<N>` to drop stale commits onto `<base>` (only with explicit authorization for the force-with-lease push), create one empty init commit on top of `<base>` and push that commit atomically in a single push:
+
+  ```bash
+  init_sha=$(git commit-tree "<base>^{tree}" -p "<base>" -m "chore: Initialize TC branch for PR #<N>")
+  git push origin --force-with-lease="refs/heads/tc/pr-<N>:<old_tip>" "$init_sha:refs/heads/tc/pr-<N>"
+  ```
+
+- If a bare-base push already caused GitHub to auto-close the TC PR, push the empty init commit on top of `<base>` to `tc/pr-<N>` first, then reopen the PR with `gh pr reopen <tc_pr> --repo <tc_repo>`.
+
 ## Complete one final merge handoff
 
 This handoff applies only to an engine PR that the current user both opened and is assigned to ([PR approval gate](../SKILL.md#pr-approval-gate)). For anyone else's PR, report review and CI readiness and leave the merge to its author.

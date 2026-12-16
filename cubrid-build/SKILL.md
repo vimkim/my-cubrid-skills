@@ -68,10 +68,12 @@ For an already-prepared worktree, inspect `.env` before building:
 
 ```bash
 sed -n 's/^[[:space:]]*PRESET_MODE[[:space:]]*=[[:space:]]*//p' .env
-direnv exec . sh -c 'printf "PRESET_MODE=%s\nCUBRID_BUILD_DIR=%s\nCUBRID=%s\n" "$PRESET_MODE" "$CUBRID_BUILD_DIR" "$CUBRID"'
+direnv exec . sh -c 'printf "PRESET_MODE=%s\nCUBRID_BUILD_DIR=%s\nCUBRID=%s\nJAVA_HOME=%s\n" "$PRESET_MODE" "$CUBRID_BUILD_DIR" "$CUBRID" "${JAVA_HOME:-}"'
 ```
 
-These two reads are the preset check. `just preset <mode>` writes `.env`, so run it only to change the preset. It exits 75 while a build or runtime lock of this worktree is held; wait for that command to finish, then retry.
+These two reads are the preset and JDK check. `just preset <mode>` writes `.env`, so run it only to change the preset. It exits 75 while a build or runtime lock of this worktree is held; wait for that command to finish, then retry.
+
+`pl_engine`'s Gradle 8.1.1 wrapper (`pl_build.util` / `gradlew`) fails when `JAVA_HOME` is unset or points to an unsupported newer JDK (such as Homebrew OpenJDK 27 on `PATH`, failing with `What went wrong: 27.0.1.1`). Confirm `JAVA_HOME` points to a supported JDK (Java 8 such as `/usr/lib/jvm/java-1.8.0-openjdk`, or Java 17 such as `/usr/lib/jvm/java-17-openjdk`; Java 8 is also required to run the PL server and focused testkit). When `JAVA_HOME` is unset or unsupported, pass a supported `JAVA_HOME` (e.g., `JAVA_HOME=/usr/lib/jvm/java-17-openjdk` or `/usr/lib/jvm/java-1.8.0-openjdk`) to the configure/build command rather than falling through to a newer `PATH` `java`.
 
 If the preset is missing, invalid, or differs from the required mode, select the required preset with `just preset <mode>`, then run `direnv exec . just configure-build`. Use `direnv exec .` when the current non-interactive shell has not reloaded `.env`.
 
@@ -122,6 +124,6 @@ Shared worktree preparation initializes CCI and does not replace JDBC initializa
 
 ## 7. Handle failures
 
-Read the first relevant configure, compiler, linker, or test error before changing code. Do not hide errors, bypass the justfile, or switch away from the requested preset merely to obtain a passing build.
+Read the first relevant configure, compiler, linker, or test error before changing code. Do not hide errors, bypass the justfile, or switch away from the requested preset merely to obtain a passing build. If `pl_engine/CMakeFiles/pl_build.util` fails inside `gradlew` with a bare JDK version error (for example `27.0.1.1`), set a supported `JAVA_HOME` (`/usr/lib/jvm/java-17-openjdk` or `/usr/lib/jvm/java-1.8.0-openjdk`) and rerun `direnv exec . just build-and-install`.
 
 Keep the full output of every command that changes state (`just preset`, configure, build, install) visible, also for background runs: never redirect it to `/dev/null` or filter it with `grep`, `tail`, or `head`.

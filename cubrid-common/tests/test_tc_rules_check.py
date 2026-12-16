@@ -213,11 +213,17 @@ class TcRulesCheckTest(unittest.TestCase):
         self.assertTrue(any(f["severity"] == "waived" for f in data["findings"]))
 
     def test_other_suites_print_skipped(self):
-        self.write("shell/_01_demo/cases/demo.sh", "echo hi\n")
-        self.commit("Add shell")
+        self.write("medium/_01_demo/cases/demo.sql", "select 1;\n")
+        self.commit("Add medium")
         rc, data = self.run_check()
         self.assertEqual(rc, 0)
         self.assertEqual(data["counts"]["skipped_files"], 1)
+        self.assertEqual(data["counts"]["checked_files"], 0)
+        self.assertEqual(data["result"], "SKIPPED")
+        self.assertIn("suite-unsupported", self.codes(data, "warning"))
+        rc_strict, data_strict = self.run_check("--strict")
+        self.assertEqual(rc_strict, 1)
+        self.assertEqual(data_strict["result"], "FAIL")
 
     def test_merge_of_base_is_not_in_scope(self):
         self.add_tc()
@@ -522,6 +528,138 @@ print(json.dumps({{"baseRefName": "develop", "baseRefOid": "{tc_develop}"}}))
         )
         self.assertEqual(proc.returncode, 2)
         self.assertIn("https://github.com/CUBRID/cubrid.git", proc.stderr)
+
+    # --- failure #83: shell TC checks -------------------------------------------------------------------
+
+    GOOD_SHELL = """#!/bin/bash
+:<<'DESCRIPTION'
+Issue: CBRD-99999
+Test: verify demo shell behavior.
+DESCRIPTION
+. $init_path/init.sh
+init test
+
+set -x
+db=db_99999
+rm -rf "$db"
+mkdir -p "$db"
+cd "$db"
+cubrid_createdb -r "$db" --db-volume-size=20M --log-volume-size=20M
+cd ..
+cubrid server start "$db"
+csql -u dba "$db" <<'EOF' > out.log 2>&1
+select 1 from db_root;
+EOF
+if grep -q '1' out.log; then
+  write_ok
+else
+  write_nok out.log
+fi
+cubrid server stop "$db"
+cubrid deletedb "$db"
+rm -rf "$db" out.log
+finish
+"""
+
+    def add_shell_tc(self, path="shell/_40_guava/cbrd_99999/cases/cbrd_99999.sh", script=None, message="Add shell testcase for demo"):
+        self.write(path, self.GOOD_SHELL if script is None else script)
+        self.commit(message)
+
+    def test_good_shell_tc_passes(self):
+        git(self.repo, "switch", "-q", "develop")
+        self.write("shell/rules/writing-rules.md", "# shell writing rules\n")
+        self.commit("add shell rulebook")
+        git(self.repo, "switch", "-q", "tc/pr-1")
+        git(self.repo, "merge", "-q", "--no-edit", "develop")
+        self.add_shell_tc()
+        rc, data = self.run_check()
+        self.assertEqual(rc, 0, data["findings"])
+        self.assertEqual(data["result"], "PASS")
+        self.assertEqual(data["counts"]["checked_files"], 1)
+        self.assertEqual(data["rulebook"]["path"], "shell/rules/writing-rules.md")
+
+    def test_shell_entry_name_mismatch_errors(self):
+        self.add_shell_tc(path="shell/_40_guava/cbrd_99999/cases/wrong_name.sh")
+        rc, data = self.run_check()
+        self.assertEqual(rc, 1)
+        self.assertIn("shell-entry-name", self.codes(data))
+
+    def test_shell_shebang_and_description_rules(self):
+        bad = self.GOOD_SHELL.replace("#!/bin/bash\n", "#!/bin/sh\n").replace("Issue: CBRD-99999\n", "")
+        bad = bad.replace(":<<'DESCRIPTION'", ":<<DESCRIPTION")
+        self.add_shell_tc(script=bad)
+        rc, data = self.run_check()
+        self.assertEqual(rc, 1)
+        errors = self.codes(data)
+        self.assertIn("shell-shebang", errors)
+        self.assertIn("shell-heredoc-unquoted", errors)
+        self.assertIn("shell-description-no-issue", errors)
+
+    def test_shell_missing_init_verdict_and_finish(self):
+        minimal = "#!/bin/bash\n:<<'DESCRIPTION'\nIssue: CBRD-99999\nDESCRIPTION\necho ok\n"
+        self.add_shell_tc(script=minimal)
+        rc, data = self.run_check()
+        self.assertEqual(rc, 1)
+        errors = self.codes(data)
+        for code in ("shell-init-missing", "shell-verdict-missing", "shell-finish-missing"):
+            self.assertIn(code, errors)
+
+    def test_shell_forbidden_constructs(self):
+        bad = self.GOOD_SHELL.replace(
+            "set -x",
+            "set \u2013x\nif [ \"$OS\" = \"Windows_NT\" ]; then echo win; fi\nmkdir -p /tmp/demo_dir\npkill cub\nwait_until 0.5 true\n",
+        ).replace("write_nok out.log", "write_nok")
+        bad += "exit 0\n"
+        self.add_shell_tc(script=bad)
+        rc, data = self.run_check()
+        self.assertEqual(rc, 1)
+        errors = self.codes(data)
+        for code in (
+            "shell-endash-set-x",
+            "shell-windows-code",
+            "shell-tmp-path",
+            "shell-pkill",
+            "shell-wait-until-fraction",
+            "shell-write-nok-bare",
+            "shell-exit-after-finish",
+        ):
+            self.assertIn(code, errors)
+
+    def test_shell_warnings(self):
+        warn_script = (
+            self.GOOD_SHELL.replace("<<'EOF'", "<<EOF")
+            .replace("--db-volume-size=20M --log-volume-size=20M", "")
+            .replace("cubrid server start", "sleep 2\ncubrid server start")
+            .replace('rm -rf "$db" out.log', 'ls /home/user/tmp\nrm -rf "$db" out.log')
+        )
+        self.add_shell_tc(script=warn_script, message="[CBRD-99999] add test")
+        rc, data = self.run_check()
+        self.assertEqual(rc, 0, data["findings"])
+        warnings = self.codes(data, "warning")
+        for code in (
+            "shell-heredoc-unquoted",
+            "shell-db-volume-size",
+            "shell-sleep-no-comment",
+            "shell-hardcoded-path",
+            "commit-subject",
+        ):
+            self.assertIn(code, warnings)
+
+    def test_shell_stray_result_artifact_and_win_answer(self):
+        self.write("shell/_40_guava/cbrd_99999/cases/cbrd_99999.result", "cbrd_99999-1 : OK\n")
+        self.write("shell/_40_guava/cbrd_99999/cases/cbrd_99999.answer_WIN", "1\n")
+        self.add_shell_tc()
+        rc, data = self.run_check()
+        self.assertEqual(rc, 1)
+        errors = self.codes(data)
+        self.assertIn("shell-stray-artifact", errors)
+        self.assertIn("shell-windows-code", errors)
+
+    def test_shell_waiver_works(self):
+        self.add_shell_tc(script=self.GOOD_SHELL.replace("#!/bin/bash\n", "#!/bin/sh\n"))
+        rc, data = self.run_check("--waive", "shell/_40_guava/cbrd_99999/cases/cbrd_99999.sh:approved waiver")
+        self.assertEqual(rc, 0, data["findings"])
+        self.assertTrue(any(f["severity"] == "waived" for f in data["findings"]))
 
 
 if __name__ == "__main__":

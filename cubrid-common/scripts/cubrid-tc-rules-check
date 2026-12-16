@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Check the SQL TCs that a CUBRID testcase branch adds or changes against the testcase repo rulebook.
+"""Check the SQL and shell TCs that a CUBRID testcase branch adds or changes against the repo rulebooks.
 
-The rulebook is `sql/rules/writing-rules.md` and `sql/AGENTS.md` of CUBRID/cubrid-testcases. This checker covers
-only the rules that a program can decide (format, numbering, file pairs, encoding, the labels in the answer file).
-It says that a TC has the right form. It does not say that the TC is right: label truth, the bug path, placement by
-Jira fields, file splitting, and known wrong results stay with the self-review and the human reviewer.
+The rulebooks are `sql/rules/writing-rules.md` / `sql/AGENTS.md` (CUBRID/cubrid-testcases) and
+`shell/rules/writing-rules.md` / `shell/AGENTS.md` (CUBRID/cubrid-testcases-private-ex). This checker covers
+only the rules that a program can decide. It says that a TC has the right form; label truth, the bug path,
+placement by Jira fields, and known wrong results stay with the self-review and the human reviewer.
 
-Scope: `git diff --name-status --no-renames <merge-base(base, branch)>..<branch>`. A `sql/**/cases/*.sql` file
-with status A (new TC) or M (changed TC, writing-rules "Changing an existing TC") gets every check. An answer
-file changed without its `.sql` file is out of scope. Files of other suites (shell, medium, ...) print as
-skipped: the checker has no rules for them yet.
+Scope: `git diff --name-status --no-renames <merge-base(base, branch)>..<branch>`. A `sql/**/cases/*.sql` or
+`shell/**/cases/*.sh` file with status A or M gets its suite's checks. Files of other suites (medium,
+isolation, ...) print as skipped and return result `SKIPPED` rather than `PASS`.
 
 Exit codes: 0 no error (warnings print), 1 at least one error (or a warning with --strict), 2 usage, git, or
 repository error. --json prints one object on stdout with the same exit codes.
@@ -23,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -89,6 +89,49 @@ EXPECTED_VALUE_COMMENT_RE = re.compile(
 PROC_START_RE = re.compile(r"^\s*create\s+(?:or\s+replace\s+)?(procedure|function|trigger)\b", re.IGNORECASE)
 PROC_END_RE = re.compile(r"^\s*end(?:\s+(\w+))?\s*;\s*$", re.IGNORECASE)
 COMMIT_SUBJECT_RE = re.compile(r"^(Add sql testcase for |Revise testcase for )")
+
+SHELL_RULEBOOK_PATH = "shell/rules/writing-rules.md"
+SHELL_RULEBOOK_SYNC_COMMIT = "ddc1e61bbf218da9f58dc27bd129d9203820ffd5"
+SHELL_RULEBOOK_SYNC_BLOB = "e783b62c060c27155ba38a93966e8dc99ced40af"
+
+SR_PLACE = f"{SHELL_RULEBOOK_PATH}#place-and-files"
+SR_SCRIPT = f"{SHELL_RULEBOOK_PATH}#script"
+SR_ENV = f"{SHELL_RULEBOOK_PATH}#environment"
+SR_WAIT = f"{SHELL_RULEBOOK_PATH}#waiting-and-processes"
+SR_VERDICT = f"{SHELL_RULEBOOK_PATH}#verdicts"
+SR_CLEANUP = f"{SHELL_RULEBOOK_PATH}#cleanup"
+SR_PR = "shell/AGENTS.md#the-pr"
+
+CASES_SH_RE = re.compile(r"^shell/(?:.+/)?cases/[^/]+\.sh$")
+SHELL_ISSUE_DIR_RE = re.compile(r"^shell/(?:_25_unstable/)?_06_issues/_\d{2}_[12]h/(?:[^/]+/)*cases/[^/]+\.sh$")
+SHELL_CODENAME_DIR_RE = re.compile(
+    r"^shell/(?:_25_unstable/)?_(3[5-9]|[4-9]\d)_[a-z0-9_]+/(?:[^/]+/)*cases/[^/]+\.sh$"
+)
+SHELL_ISSUE_KEY_RE = re.compile(r"\b(?:CBRD|CUBRIDQA)-\d+\b")
+SHELL_COMMIT_SUBJECT_RE = re.compile(r"^(Add shell testcase for |Revise testcase for )")
+SHELL_STRAY_ERR_RE = re.compile(r"(?:\.result|\.err)$")
+SHELL_CORE_RE = re.compile(r"^core(?:\.\d+)?$")
+SHELL_DESC_HEREDOC_RE = re.compile(r"^\s*:\s*<<")
+SHELL_INIT_SOURCE_RE = re.compile(r"(?:^|[;&|{])\s*(?:\.|source)\s+[\"']?\$\{?init_path\}?/init\.sh[\"']?")
+SHELL_INIT_TEST_RE = re.compile(r"(?:^|[;&|{])\s*init\s+test(?:\s|$|[;&|#}])")
+SHELL_WINDOWS_RE = re.compile(r"\b(?:Windows_NT|WINDOWS_NOT_SUPPORTED|cygpath)\b")
+SHELL_ENDASH_SET_X_RE = re.compile(r"(?:^|[;&|{])\s*set\s+[\u2013\u2014]x(?:\s|$|[;&|#}])")
+SHELL_CTP_CALL_RE = re.compile(r"\bctp\.sh\b")
+SHELL_TMP_PATH_RE = re.compile(r"(?<![A-Za-z0-9_])/tmp(?:/|\b)|\$\{?TMPDIR\}?")
+SHELL_HARDCODED_PATH_RE = re.compile(r"(?<![A-Za-z0-9_])/(?:home|opt)/")
+SHELL_PKILL_RE = re.compile(r"\bpkill\b|\bkill\b[^\n;#]*\bpgrep\b")
+SHELL_CLASSPATH_RE = re.compile(r"\bexport\s+CLASSPATH=|\bjava(?:c)?\b[^\n;#]*\s-(?:cp|classpath)\b")
+SHELL_CREATEDB_RE = re.compile(r"\bcubrid_createdb\b")
+SHELL_CHMOD_000_RE = re.compile(r"\bchmod\s+0*000\b")
+SHELL_HOSTNAME_I_RE = re.compile(r"\bhostname\s+-I\b")
+SHELL_WAIT_UNTIL_FRAC_RE = re.compile(r"\bwait_until(?:\s+-i\s+\S+)?\s+\d+\.\d+\b")
+SHELL_SLEEP_RE = re.compile(r"(?:^|[;&|{])\s*sleep\s+\S+")
+SHELL_VERDICT_RE = re.compile(r"\b(?:write_ok|write_nok|compare_result_between_files)\b")
+SHELL_BARE_WRITE_NOK_RE = re.compile(r"(?:^|[;&|{])\s*write_nok\s*(?:$|[;&|}]|#)")
+SHELL_FINISH_RE = re.compile(r"(?:^|[;&|{])\s*finish(?:\s|$|[;&|#}])")
+SHELL_EXIT_ZERO_RE = re.compile(r"^\s*exit(?:\s+0)?\s*;?\s*(?:#.*)?$")
+SHELL_DELETEDB_RE = re.compile(r"\bdeletedb\b")
+SHELL_CUB_ADMIN_DELETEDB_RE = re.compile(r"\bcub_admin\s+deletedb\b")
 
 
 class CheckError(Exception):
@@ -847,6 +890,335 @@ def check_sql_file(report: Report, git: Git, head: str, path: str, status: str) 
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# checks of one shell .sh file
+
+
+@dataclass
+class HeredocBlock:
+    start_line: int
+    delim: str
+    quoted: bool
+    strip_tabs: bool
+    is_description: bool
+    body_lines: list[tuple[int, str]] = field(default_factory=list)
+    closed: bool = False
+
+
+def _strip_shell_comment(line: str) -> str:
+    """Return the portion of a shell line before an unquoted `#` comment."""
+    in_single = False
+    in_double = False
+    escaped = False
+    for idx, ch in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if in_single:
+            if ch == "'":
+                in_single = False
+            continue
+        if ch == "\\":
+            escaped = True
+            continue
+        if ch == '"':
+            in_double = not in_double
+            continue
+        if not in_double and ch == "'":
+            in_single = True
+            continue
+        if not in_double and ch == "#" and (idx == 0 or line[idx - 1].isspace() or line[idx - 1] in ";|&("):
+            return line[:idx]
+    return line
+
+
+def _find_heredoc_starts(code: str) -> list[tuple[str, bool, bool]]:
+    """Find (delimiter, quoted, strip_tabs) pairs outside single/double quotes in a shell line."""
+    found: list[tuple[str, bool, bool]] = []
+    in_single = False
+    in_double = False
+    escaped = False
+    i = 0
+    n = len(code)
+    while i < n:
+        ch = code[i]
+        if escaped:
+            escaped = False
+            i += 1
+            continue
+        if in_single:
+            if ch == "'":
+                in_single = False
+            i += 1
+            continue
+        if ch == "\\":
+            escaped = True
+            i += 1
+            continue
+        if ch == '"':
+            in_double = not in_double
+            i += 1
+            continue
+        if not in_double and ch == "'":
+            in_single = True
+            i += 1
+            continue
+        if not in_double and code.startswith("<<", i) and not code.startswith("<<<", i) and (i == 0 or code[i - 1] != "<"):
+            j = i + 2
+            strip_tabs = False
+            if j < n and code[j] == "-":
+                strip_tabs = True
+                j += 1
+            while j < n and code[j] in " \t":
+                j += 1
+            if j < n:
+                quoted = False
+                if code[j] in ("'", '"'):
+                    quote = code[j]
+                    quoted = True
+                    j += 1
+                    end = code.find(quote, j)
+                    if end > j:
+                        delim = code[j:end]
+                        found.append((delim, quoted, strip_tabs))
+                        i = end + 1
+                        continue
+                elif code[j] == "\\":
+                    quoted = True
+                    j += 1
+                    end = j
+                    while end < n and re.match(r"[A-Za-z0-9_.-]", code[end]):
+                        end += 1
+                    if end > j:
+                        found.append((code[j:end], quoted, strip_tabs))
+                        i = end
+                        continue
+                else:
+                    end = j
+                    while end < n and re.match(r"[A-Za-z0-9_.-]", code[end]):
+                        end += 1
+                    if end > j:
+                        found.append((code[j:end], quoted, strip_tabs))
+                        i = end
+                        continue
+        i += 1
+    return found
+
+
+def parse_shell_lines(text: str) -> tuple[list[tuple[int, str, str]], list[HeredocBlock]]:
+    """Split a shell script into (line_no, raw, active_code) outside heredocs and return heredoc blocks."""
+    raw_lines = text.split("\n")
+    active_lines: list[tuple[int, str, str]] = []
+    heredocs: list[HeredocBlock] = []
+    pending: list[HeredocBlock] = []
+
+    for number, raw in enumerate(raw_lines, start=1):
+        if pending:
+            cur = pending[0]
+            candidate = raw.lstrip("\t") if cur.strip_tabs else raw
+            if candidate == cur.delim:
+                cur.closed = True
+                pending.pop(0)
+            else:
+                cur.body_lines.append((number, raw))
+            continue
+
+        code = _strip_shell_comment(raw)
+        active_lines.append((number, raw, code))
+        starts = _find_heredoc_starts(code)
+        if starts:
+            is_desc = bool(SHELL_DESC_HEREDOC_RE.match(code))
+            for idx, (delim, quoted, strip_tabs) in enumerate(starts):
+                block = HeredocBlock(number, delim, quoted, strip_tabs, is_desc and idx == 0)
+                heredocs.append(block)
+                pending.append(block)
+    return active_lines, heredocs
+
+
+def check_shell_path(report: Report, path: str, status: str) -> None:
+    if status != "A":
+        return
+    if not (SHELL_ISSUE_DIR_RE.match(path) or SHELL_CODENAME_DIR_RE.match(path)):
+        report.warn(
+            path, 1, SR_PLACE, "shell-path-placement",
+            "new shell TC outside shell/_06_issues/_<yy>_<1|2>h/ and outside shell/_<no>_<codename>/; "
+            "check placement rules",
+        )
+
+
+def check_shell_syntax(report: Report, path: str, text: str) -> None:
+    bash = shutil.which("bash")
+    if not bash:
+        return
+    proc = subprocess.run([bash, "-n"], input=text, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout).strip().splitlines()
+        detail = err[0] if err else f"bash -n exited {proc.returncode}"
+        report.error(path, 1, SR_SCRIPT, "shell-syntax", f"bash -n syntax error: {detail}")
+
+
+def check_shell_stray_file(report: Report, path: str) -> None:
+    name = PurePosixPath(path).name
+    parts = PurePosixPath(path).parts
+    if name.endswith(".answer_WIN"):
+        report.error(path, 1, SR_SCRIPT, "shell-windows-code",
+                     "Windows _WIN answer files are obsolete; write new shell TCs for Linux only")
+    elif SHELL_STRAY_ERR_RE.search(name) or SHELL_CORE_RE.match(name) or "lob" in parts:
+        report.error(path, 1, SR_PR, "shell-stray-artifact",
+                     f"{path} is a run artifact (.result, .err, core, lob/); commit only the files the TC needs")
+    elif name.endswith(".log"):
+        report.warn(path, 1, SR_PR, "shell-stray-artifact",
+                    f"{path} looks like a run log (.log); keep run outputs out of commits")
+
+
+def check_shell_file(report: Report, git: Git, head: str, path: str, status: str) -> None:
+    data = git.blob(head, path)
+    if data is None:
+        raise CheckError(f"cannot read {head}:{path}")
+    text = check_encoding(report, path, data)
+    check_shell_path(report, path, status)
+
+    posix_path = PurePosixPath(path)
+    tc_dir_name = posix_path.parent.parent.name
+    is_entry = posix_path.stem == tc_dir_name
+    if not is_entry:
+        expected_entry = str(posix_path.parent / f"{tc_dir_name}.sh")
+        if git.blob(head, expected_entry) is None:
+            report.error(
+                path, 1, SR_PLACE, "shell-entry-name",
+                f"entry script must be {tc_dir_name}/cases/{tc_dir_name}.sh so CTP executes it",
+            )
+            is_entry = True
+
+    if text is None:
+        return
+    check_shell_syntax(report, path, text)
+
+    active_lines, heredocs = parse_shell_lines(text)
+    raw_lines = text.split("\n")
+
+    if is_entry:
+        if not raw_lines or raw_lines[0] != "#!/bin/bash":
+            report.error(path, 1, SR_SCRIPT, "shell-shebang",
+                         "line 1 must be `#!/bin/bash` so manual runs match CTP's bash execution")
+
+        # Description block must be the first non-blank line after line 1.
+        first_after_shebang = next(((n, r) for n, r, _ in active_lines if n > 1 and r.strip()), None)
+        desc_block = next((h for h in heredocs if h.is_description), None)
+        report_desc = report.error if status == "A" else report.warn
+        if first_after_shebang is None or not SHELL_DESC_HEREDOC_RE.match(first_after_shebang[1]) or desc_block is None:
+            line = first_after_shebang[0] if first_after_shebang else 2
+            report_desc(path, line, SR_SCRIPT, "shell-description-missing",
+                        "start a `:<<'DESCRIPTION'` block on line 2 naming the issue key and what the TC checks")
+        else:
+            if not desc_block.quoted:
+                report_desc(path, desc_block.start_line, SR_SCRIPT, "shell-heredoc-unquoted",
+                            f"quote the description heredoc delimiter (`:<<'{desc_block.delim}'`)")
+            desc_text = "\n".join(line for _, line in desc_block.body_lines)
+            if not SHELL_ISSUE_KEY_RE.search(desc_text):
+                report_desc(path, desc_block.start_line, SR_SCRIPT, "shell-description-no-issue",
+                            "description block names no issue key CBRD-NNNNN or CUBRIDQA-NNNN")
+
+    for block in heredocs:
+        if block.is_description:
+            continue
+        if not block.quoted:
+            body_text = "\n".join(line for _, line in block.body_lines)
+            if "$" not in body_text and "`" not in body_text:
+                report.warn(path, block.start_line, SR_SCRIPT, "shell-heredoc-unquoted",
+                            f"heredoc `<<{block.delim}` has no variable/command expansion; quote as `<<'{block.delim}'`")
+
+    init_source_line = None
+    init_test_line = None
+    has_verdict = False
+    finish_line = None
+    has_createdb = False
+    has_deletedb = False
+    last_nonblank_code: tuple[int, str] | None = None
+
+    for idx, (number, raw, code) in enumerate(active_lines):
+        stripped = code.strip()
+        if stripped:
+            last_nonblank_code = (number, stripped)
+
+        if SHELL_INIT_SOURCE_RE.search(code) and init_source_line is None:
+            init_source_line = number
+        if SHELL_INIT_TEST_RE.search(code) and init_test_line is None:
+            init_test_line = number
+        if SHELL_VERDICT_RE.search(code):
+            has_verdict = True
+        if SHELL_FINISH_RE.search(code):
+            finish_line = number
+        if SHELL_CREATEDB_RE.search(code):
+            has_createdb = True
+            if "--db-volume-size" not in code:
+                report.warn(path, number, SR_ENV, "shell-db-volume-size",
+                            "pass `--db-volume-size=20M --log-volume-size=20M` to `cubrid_createdb` unless testing larger sizes")
+        if SHELL_DELETEDB_RE.search(code):
+            has_deletedb = True
+
+        if not stripped:
+            continue
+        if SHELL_WINDOWS_RE.search(code):
+            report.error(path, number, SR_SCRIPT, "shell-windows-code",
+                         "new shell TCs are Linux-only; remove Windows branches, cygpath, or WINDOWS_NOT_SUPPORTED")
+        if SHELL_ENDASH_SET_X_RE.search(raw):
+            report.error(path, number, SR_SCRIPT, "shell-endash-set-x",
+                         "use an ASCII hyphen (`set -x`), not an en/em dash")
+        if SHELL_CTP_CALL_RE.search(code):
+            report.error(path, number, SR_ENV, "shell-ctp-call",
+                         "do not call `ctp.sh` inside a shell TC")
+        if SHELL_TMP_PATH_RE.search(code):
+            report.error(path, number, SR_ENV, "shell-tmp-path",
+                         "use the `cases/` directory instead of `/tmp` or `$TMPDIR`")
+        if SHELL_HARDCODED_PATH_RE.search(code):
+            report.warn(path, number, SR_ENV, "shell-hardcoded-path",
+                        "avoid hardcoded `/home/...` or `/opt/...` paths; use `$CUBRID`, `$init_path`, or relative paths")
+        if SHELL_PKILL_RE.search(code):
+            report.error(path, number, SR_WAIT, "shell-pkill",
+                         "stop only processes started by this TC (`cubrid` commands or `xkill_pid $pid`), never `pkill` or `kill ... pgrep`")
+        if SHELL_CLASSPATH_RE.search(code):
+            report.warn(path, number, SR_ENV, "shell-classpath-override",
+                        "keep the `CLASSPATH` set by `init test`; avoid `export CLASSPATH` or `java -cp`")
+        if SHELL_CHMOD_000_RE.search(code):
+            report.warn(path, number, SR_ENV, "shell-chmod-permission",
+                        "avoid `chmod 000` permission checks; CI pod runs as root and ignores file mode denials")
+        if SHELL_HOSTNAME_I_RE.search(code):
+            report.warn(path, number, SR_ENV, "shell-hostname-i",
+                        "avoid `hostname -I` (can return IPv6 first on dual-stack hosts); use `localhost` or `127.0.0.1`")
+        if SHELL_WAIT_UNTIL_FRAC_RE.search(code):
+            report.error(path, number, SR_WAIT, "shell-wait-until-fraction",
+                         "`wait_until` wait limit must be a whole number of seconds (use `-i <sec>` for sub-second polling)")
+        if SHELL_SLEEP_RE.search(code):
+            prev_raw = active_lines[idx - 1][1] if idx > 0 else ""
+            if "#" not in raw and not prev_raw.lstrip().startswith("#"):
+                report.warn(path, number, SR_WAIT, "shell-sleep-no-comment",
+                            "use `wait_until` to wait for a state, or add a `#` comment explaining why a fixed `sleep` is needed")
+        if SHELL_BARE_WRITE_NOK_RE.search(code):
+            report.error(path, number, SR_VERDICT, "shell-write-nok-bare",
+                         "pass a log file or failure reason to `write_nok`")
+        if SHELL_CUB_ADMIN_DELETEDB_RE.search(code):
+            report.warn(path, number, SR_CLEANUP, "shell-cub-admin-deletedb",
+                        "delete databases with `cubrid deletedb` (not `cub_admin deletedb`) so core/FATAL checks run")
+
+    if is_entry:
+        if init_source_line is None or init_test_line is None or init_test_line < init_source_line:
+            report.error(path, init_test_line or 1, SR_SCRIPT, "shell-init-missing",
+                         "source `$init_path/init.sh` and call `init test` before the TC logic")
+        if not has_verdict:
+            report.error(path, 1, SR_VERDICT, "shell-verdict-missing",
+                         "every TC must reach `write_ok`, `write_nok`, or `compare_result_between_files`")
+        if finish_line is None:
+            report.error(path, len(raw_lines), SR_CLEANUP, "shell-finish-missing",
+                         "call `finish` at the end of the TC to restore environment settings")
+        elif last_nonblank_code and last_nonblank_code[0] >= finish_line and SHELL_EXIT_ZERO_RE.match(last_nonblank_code[1]):
+            report.error(path, last_nonblank_code[0], SR_VERDICT, "shell-exit-after-finish",
+                         "do not put `exit` / `exit 0` at the normal end of the script after `finish`")
+        if has_createdb and not has_deletedb:
+            report.warn(path, finish_line or len(raw_lines), SR_CLEANUP, "shell-deletedb-missing",
+                        "run `cubrid deletedb` for every database created by the TC before `finish`")
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # branch scope
 
 
@@ -860,35 +1232,55 @@ def changed_files(git: Git, merge_base: str, head: str) -> list[tuple[str, str]]
     return files
 
 
-def check_commits(report: Report, git: Git, merge_base: str, head: str) -> list[dict]:
-    out = git.text("log", "--no-merges", "--format=%H%x1f%s", f"{merge_base}..{head}", "--", "sql/")
+def check_commits(report: Report, git: Git, merge_base: str, head: str, suites: set[str]) -> list[dict]:
+    pathspecs = [s for s in ("sql/", "shell/") if s.rstrip("/") in suites]
+    if not pathspecs:
+        return []
     commits = []
-    for line in out.splitlines():
-        if not line.strip():
-            continue
-        sha, _, subject = line.partition("\x1f")
-        ok = bool(COMMIT_SUBJECT_RE.match(subject))
-        commits.append({"sha": sha, "subject": subject, "ok": ok})
-        if not ok:
-            report.warn(f"commit {sha[:10]}", 0, R_PR, "commit-subject",
-                        f"{subject[:90]!r} does not start with `Add sql testcase for` or `Revise testcase for`; "
-                        "use that form for the next commit (do not rewrite pushed history)")
+    seen: set[str] = set()
+    for suite_dir in pathspecs:
+        is_shell = suite_dir == "shell/"
+        pattern = SHELL_COMMIT_SUBJECT_RE if is_shell else COMMIT_SUBJECT_RE
+        rule = SR_PR if is_shell else R_PR
+        expected_prefix = "Add shell testcase for" if is_shell else "Add sql testcase for"
+        out = git.text("log", "--no-merges", "--format=%H%x1f%s", f"{merge_base}..{head}", "--", suite_dir)
+        for line in out.splitlines():
+            if not line.strip():
+                continue
+            sha, _, subject = line.partition("\x1f")
+            if sha in seen:
+                continue
+            seen.add(sha)
+            ok = bool(pattern.match(subject))
+            commits.append({"sha": sha, "subject": subject, "ok": ok})
+            if not ok:
+                report.warn(f"commit {sha[:10]}", 0, rule, "commit-subject",
+                            f"{subject[:90]!r} does not start with `{expected_prefix}` or `Revise testcase for`; "
+                            "use that form for the next commit (do not rewrite pushed history)")
     return commits
 
 
-def check_rulebook(report: Report, git: Git, base_sha: str) -> dict:
-    blob = git.blob_id(base_sha, RULEBOOK_PATH)
-    info = {"path": RULEBOOK_PATH, "synced_commit": RULEBOOK_SYNC_COMMIT, "synced_blob": RULEBOOK_SYNC_BLOB,
+def _check_one_rulebook(report: Report, git: Git, base_sha: str, rb_path: str, sync_commit: str, sync_blob: str) -> dict:
+    blob = git.blob_id(base_sha, rb_path)
+    info = {"path": rb_path, "synced_commit": sync_commit, "synced_blob": sync_blob,
             "base_blob": blob, "changed": False}
     if blob is None:
-        report.warn(RULEBOOK_PATH, 0, R_CHECKER, "rulebook-missing",
-                    f"the base has no {RULEBOOK_PATH}; this checker follows that rulebook")
-    elif blob != RULEBOOK_SYNC_BLOB:
+        report.warn(rb_path, 0, R_CHECKER, "rulebook-missing",
+                    f"the base has no {rb_path}; this checker follows that rulebook")
+    elif blob != sync_blob:
         info["changed"] = True
-        report.warn(RULEBOOK_PATH, 0, R_CHECKER, "rulebook-changed",
-                    f"{RULEBOOK_PATH} changed since checker sync ({RULEBOOK_SYNC_COMMIT[:10]}); "
+        report.warn(rb_path, 0, R_CHECKER, "rulebook-changed",
+                    f"{rb_path} changed since checker sync ({sync_commit[:10]}); "
                     "read the new rules and sync cubrid-tc-rules-check")
     return info
+
+
+def check_rulebook(report: Report, git: Git, base_sha: str, suites: set[str]) -> dict:
+    check_sql = "sql" in suites or (not suites and (git.blob_id(base_sha, RULEBOOK_PATH) is not None or git.blob_id(base_sha, SHELL_RULEBOOK_PATH) is None))
+    check_shell = "shell" in suites or (not suites and git.blob_id(base_sha, SHELL_RULEBOOK_PATH) is not None)
+    sql_info = _check_one_rulebook(report, git, base_sha, RULEBOOK_PATH, RULEBOOK_SYNC_COMMIT, RULEBOOK_SYNC_BLOB) if check_sql else None
+    shell_info = _check_one_rulebook(report, git, base_sha, SHELL_RULEBOOK_PATH, SHELL_RULEBOOK_SYNC_COMMIT, SHELL_RULEBOOK_SYNC_BLOB) if check_shell else None
+    return sql_info or shell_info  # type: ignore[return-value]
 
 
 def parse_waivers(values: list[str]) -> dict[str, str]:
@@ -922,17 +1314,30 @@ def run_check(args: argparse.Namespace) -> dict:
     waivers = parse_waivers(args.waive or [])
 
     report = Report()
-    rulebook = check_rulebook(report, git, base_sha)
     files_out = []
     checked = 0
     skipped = 0
     changes = changed_files(git, merge_base, head)
     changed_paths = {path for _, path in changes}
+    suites = {path.split("/", 1)[0] for _, path in changes if path.startswith(("sql/", "shell/"))}
+    rulebook = check_rulebook(report, git, base_sha, suites)
     for status, path in changes:
         entry = {"path": path, "status": status, "checked": False}
-        if not path.startswith("sql/"):
+        if not path.startswith(("sql/", "shell/")):
             entry["skipped_reason"] = "rules not implemented for this suite"
+            report.warn(path, 0, R_CHECKER, "suite-unsupported",
+                        "rules not implemented for this suite; review manually against its rulebook")
             skipped += 1
+        elif path.startswith("shell/"):
+            if CASES_SH_RE.match(path) and status in ("A", "M"):
+                check_shell_file(report, git, head, path, status)
+                entry["checked"] = True
+                checked += 1
+            elif status in ("A", "M"):
+                check_shell_stray_file(report, path)
+                entry["skipped_reason"] = "supporting file or outside shell/**/cases"
+            else:
+                entry["skipped_reason"] = "outside shell/**/cases or not added/modified"
         elif CASES_SQL_RE.match(path) and status in ("A", "M"):
             check_sql_file(report, git, head, path, status)
             if status == "M" and answer_path_for(path) not in changed_paths:
@@ -952,7 +1357,7 @@ def run_check(args: argparse.Namespace) -> dict:
         else:
             entry["skipped_reason"] = "outside sql/**/cases or not added/modified"
         files_out.append(entry)
-    commits = check_commits(report, git, merge_base, head)
+    commits = check_commits(report, git, merge_base, head, suites)
 
     # A waiver of a .sql file also covers the findings of its answer file.
     waiver_of = dict(waivers)
@@ -979,9 +1384,15 @@ def run_check(args: argparse.Namespace) -> dict:
         "skipped_files": skipped,
     }
     failed = counts["error"] > 0 or (args.strict and counts["warning"] > 0)
+    if failed:
+        overall = "FAIL"
+    elif checked == 0 and skipped > 0:
+        overall = "SKIPPED"
+    else:
+        overall = "PASS"
     return {
         "schema_version": SCHEMA_VERSION,
-        "result": "FAIL" if failed else "PASS",
+        "result": overall,
         "repo": args.repo,
         "branch": branch_ref,
         "head": head,
@@ -1013,15 +1424,16 @@ def print_text(result: dict) -> None:
         location = f"{f['path']}:{f['line']}" if f["line"] else f["path"]
         print(f"{location} [{f['severity']}] rule={f['rule']} {f['code']}: {f['message']}", file=out)
     c = result["counts"]
+    suffix = " (no supported TC files checked; manual rulebook review required)" if result["result"] == "SKIPPED" else ""
     print(f"{result['result']}: {c['error']} error(s), {c['warning']} warning(s), {c['waived']} waived, "
-          f"{c['checked_files']} TC file(s) checked, {c['skipped_files']} skipped", file=out)
+          f"{c['checked_files']} TC file(s) checked, {c['skipped_files']} skipped{suffix}", file=out)
     print("Format only: label truth, the bug path, placement, and known wrong results need a reviewer.", file=out)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cubrid-tc-rules-check",
-        description="Check the SQL TCs that a testcase branch adds or changes against sql/rules/writing-rules.md.",
+        description="Check the SQL and shell TCs that a testcase branch adds or changes against the repo rulebooks.",
     )
     parser.add_argument("--repo", required=True, help="a local clone or worktree of the testcase repo")
     target = parser.add_mutually_exclusive_group(required=True)

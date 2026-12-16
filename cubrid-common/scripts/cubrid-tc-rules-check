@@ -362,7 +362,7 @@ def resolve_base(git: Git, base: str, head: str, branch_ref: str) -> tuple[str, 
 
 
 def resolve_branch(git: Git, branch: str) -> tuple[str, str]:
-    """Return (ref name used, sha). A bare tc/pr-N falls back to origin/tc/pr-N."""
+    """Return (ref name used, sha). Falls back to origin/, other remotes, or cubrid-worktree review metadata."""
     candidates = [branch]
     if not branch.startswith(("origin/", "refs/")):
         candidates.append(f"origin/{branch}")
@@ -370,6 +370,51 @@ def resolve_branch(git: Git, branch: str) -> tuple[str, str]:
         sha = git.rev(ref)
         if sha:
             return ref, sha
+
+    bare_branch = branch[len("origin/"):] if branch.startswith("origin/") else branch
+    if not branch.startswith(("origin/", "refs/")):
+        for ref in git.refs("refs/remotes"):
+            if ref.endswith(f"/{bare_branch}"):
+                sha = git.rev(ref)
+                if sha:
+                    return ref, sha
+
+    cur = git.current_branch()
+    if cur:
+        merge_cfg = git.config(f"branch.{cur}.merge")
+        if merge_cfg in (bare_branch, f"refs/heads/{bare_branch}"):
+            head_sha = git.rev("HEAD")
+            if head_sha:
+                return f"{cur} ({bare_branch})", head_sha
+        role = git.config(f"branch.{cur}.cubrid-role")
+        pr_url = git.config(f"branch.{cur}.pr-url")
+        if role == "review" or pr_url:
+            if pr_url:
+                raw = _run_gh(["pr", "view", pr_url, "--json", "headRefName,headRefOid"], git.repo)
+                if raw:
+                    try:
+                        meta = json.loads(raw)
+                    except json.JSONDecodeError:
+                        meta = {}
+                    head_ref_name = meta.get("headRefName")
+                    head_oid = meta.get("headRefOid")
+                    if head_ref_name == bare_branch:
+                        if isinstance(head_oid, str):
+                            oid_sha = git.rev(head_oid)
+                            if oid_sha:
+                                return f"{cur} ({bare_branch})", oid_sha
+                        head_sha = git.rev("HEAD")
+                        if head_sha:
+                            return f"{cur} ({bare_branch})", head_sha
+                    elif head_ref_name:
+                        raise CheckError(
+                            f"review checkout {cur!r} is for PR head {head_ref_name!r}, not {branch!r}"
+                        )
+            if role == "review" and (not merge_cfg or merge_cfg in (bare_branch, f"refs/heads/{bare_branch}")):
+                head_sha = git.rev("HEAD")
+                if head_sha:
+                    return f"{cur} (HEAD)", head_sha
+
     raise CheckError(f"branch {branch!r} not found in {git.repo} (tried {', '.join(candidates)})")
 
 

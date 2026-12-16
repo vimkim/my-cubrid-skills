@@ -661,6 +661,59 @@ finish
         self.assertEqual(rc, 0, data["findings"])
         self.assertTrue(any(f["severity"] == "waived" for f in data["findings"]))
 
+    # --- failure #84: review worktree branch resolution --------------------------------------------------
+
+    def _rename_tc_branch_to_review(self):
+        self.add_tc()
+        git(self.repo, "branch", "-m", "tc/pr-1", "CBRD-27460-pr-5588")
+
+    def test_review_worktree_resolves_branch_via_merge_config(self):
+        self._rename_tc_branch_to_review()
+        git(self.repo, "config", "branch.CBRD-27460-pr-5588.merge", "refs/heads/tc/pr-9054")
+        rc, data = self.run_check(branch="tc/pr-9054")
+        self.assertEqual(rc, 0, data["findings"])
+        self.assertEqual(data["result"], "PASS")
+        self.assertIn("tc/pr-9054", data["branch"])
+
+    def test_review_worktree_resolves_branch_via_pr_url_and_gh(self):
+        self._rename_tc_branch_to_review()
+        git(self.repo, "config", "branch.CBRD-27460-pr-5588.cubrid-role", "review")
+        git(self.repo, "config", "branch.CBRD-27460-pr-5588.pr-url", "https://github.com/CUBRID/cubrid-testcases-private-ex/pull/5588")
+        head_sha = subprocess.run(
+            ["git", "-C", str(self.repo), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        fake_bin = Path(self.tmp.name) / "bin"
+        fake_bin.mkdir()
+        gh = fake_bin / "gh"
+        gh.write_text(f"""#!/usr/bin/env python3
+import json
+print(json.dumps({{"headRefName": "tc/pr-9054", "headRefOid": "{head_sha}"}}))
+""")
+        gh.chmod(0o755)
+        env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}")
+        ok_proc = subprocess.run(
+            [sys.executable, str(CHECKER), "--repo", str(self.repo), "--branch", "tc/pr-9054", "--base", "develop", "--json"],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(ok_proc.returncode, 0, ok_proc.stdout + ok_proc.stderr)
+        self.assertEqual(json.loads(ok_proc.stdout)["result"], "PASS")
+
+        bad_proc = subprocess.run(
+            [sys.executable, str(CHECKER), "--repo", str(self.repo), "--branch", "tc/pr-OTHER", "--base", "develop", "--json"],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(bad_proc.returncode, 2)
+        self.assertIn("tc/pr-9054", bad_proc.stderr)
+
+    def test_review_worktree_offline_falls_back_to_head(self):
+        self._rename_tc_branch_to_review()
+        git(self.repo, "config", "branch.CBRD-27460-pr-5588.cubrid-role", "review")
+        rc, data = self.run_check(branch="tc/pr-9054")
+        self.assertEqual(rc, 0, data["findings"])
+        self.assertEqual(data["result"], "PASS")
+        self.assertIn("HEAD", data["branch"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -450,6 +451,77 @@ drop table t_demo;""")
         rc, data = self.run_check("--waive", f"{TC_DIR}/cases/cbrd_99999.sql:approved by the user")
         self.assertEqual(rc, 0, data["findings"])
         self.assertNotIn("waiver-unused", self.codes(data, "warning"))
+
+    # --- failure #86: shared-git-dir base resolution ----------------------------------------------------
+
+    def _setup_disjoint_engine_origin(self):
+        tc_develop = subprocess.run(
+            ["git", "-C", str(self.repo), "rev-parse", "develop"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        git(self.repo, "checkout", "--orphan", "engine-develop")
+        git(self.repo, "rm", "-rf", "--quiet", ".")
+        self.write("src/engine.c", "int main(void) { return 0; }\n")
+        self.commit("engine develop")
+        engine_sha = subprocess.run(
+            ["git", "-C", str(self.repo), "rev-parse", "HEAD"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        git(self.repo, "update-ref", "refs/remotes/origin/develop", engine_sha)
+        git(self.repo, "remote", "add", "origin", "https://github.com/CUBRID/cubrid.git")
+        git(self.repo, "switch", "-q", "tc/pr-1")
+        git(self.repo, "branch", "-D", "engine-develop")
+        return tc_develop
+
+    def test_shared_git_dir_resolves_base_from_tc_remote(self):
+        self.add_tc()
+        tc_develop = self._setup_disjoint_engine_origin()
+        # Move local develop away so only tc/develop holds the TC base.
+        git(self.repo, "branch", "-D", "develop")
+        git(self.repo, "remote", "add", "tc", "https://github.com/CUBRID/cubrid-testcases.git")
+        git(self.repo, "update-ref", "refs/remotes/tc/develop", tc_develop)
+        proc = subprocess.run(
+            [sys.executable, str(CHECKER), "--repo", str(self.repo), "--branch", "tc/pr-1", "--base", "origin/develop", "--json"],
+            capture_output=True, text=True,
+        )
+        data = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(data["result"], "PASS")
+        self.assertEqual(data["base"], "tc/develop")
+
+    def test_shared_git_dir_resolves_base_from_pr_url_via_gh(self):
+        self.add_tc()
+        tc_develop = self._setup_disjoint_engine_origin()
+        git(self.repo, "branch", "-D", "develop")
+        git(self.repo, "config", "branch.tc/pr-1.pr-url", "https://github.com/CUBRID/cubrid-testcases-private-ex/pull/5481")
+        fake_bin = Path(self.tmp.name) / "bin"
+        fake_bin.mkdir()
+        gh = fake_bin / "gh"
+        gh.write_text(f"""#!/usr/bin/env python3
+import json, sys
+print(json.dumps({{"baseRefName": "develop", "baseRefOid": "{tc_develop}"}}))
+""")
+        gh.chmod(0o755)
+        env = dict(os.environ, PATH=f"{fake_bin}:{os.environ['PATH']}")
+        proc = subprocess.run(
+            [sys.executable, str(CHECKER), "--repo", str(self.repo), "--branch", "tc/pr-1", "--base", "origin/develop", "--json"],
+            capture_output=True, text=True, env=env,
+        )
+        data = json.loads(proc.stdout)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(data["result"], "PASS")
+        self.assertIn("CUBRID/cubrid-testcases-private-ex#5481", data["base"])
+
+    def test_disjoint_base_without_fallback_reports_origin_url(self):
+        self.add_tc()
+        self._setup_disjoint_engine_origin()
+        git(self.repo, "branch", "-D", "develop")
+        proc = subprocess.run(
+            [sys.executable, str(CHECKER), "--repo", str(self.repo), "--branch", "tc/pr-1", "--base", "origin/develop", "--json"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("https://github.com/CUBRID/cubrid.git", proc.stderr)
 
 
 if __name__ == "__main__":

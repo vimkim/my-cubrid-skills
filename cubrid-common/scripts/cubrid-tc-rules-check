@@ -173,6 +173,150 @@ class Git:
             return None
         return proc.stdout.decode().strip()
 
+    def config(self, key: str) -> str | None:
+        proc = self.run("config", "--get", key, check=False)
+        if proc.returncode != 0:
+            return None
+        value = proc.stdout.decode("utf-8", "replace").strip()
+        return value or None
+
+    def current_branch(self) -> str | None:
+        proc = self.run("symbolic-ref", "--quiet", "--short", "HEAD", check=False)
+        if proc.returncode != 0:
+            return None
+        value = proc.stdout.decode("utf-8", "replace").strip()
+        return value or None
+
+    def merge_base(self, base_sha: str, head_sha: str) -> str | None:
+        proc = self.run("merge-base", base_sha, head_sha, check=False)
+        if proc.returncode != 0:
+            return None
+        return proc.stdout.decode().strip() or None
+
+    def remote_url(self, remote: str) -> str | None:
+        proc = self.run("remote", "get-url", remote, check=False)
+        if proc.returncode != 0:
+            return None
+        return proc.stdout.decode("utf-8", "replace").strip() or None
+
+    def refs(self, *prefixes: str) -> list[str]:
+        proc = self.run("for-each-ref", "--format=%(refname:short)", *prefixes, check=False)
+        if proc.returncode != 0:
+            return []
+        return [line.strip() for line in proc.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
+
+
+PR_URL_RE = re.compile(r"^https?://github\.com/([^/]+)/([^/]+)/pull/(\d+)(?:[/?#].*)?$")
+
+
+def parse_pr_url(url: str) -> tuple[str, str, int] | None:
+    match = PR_URL_RE.match(url.strip())
+    if not match:
+        return None
+    return match.group(1), match.group(2), int(match.group(3))
+
+
+def _run_gh(args: list[str], cwd: str) -> str | None:
+    try:
+        proc = subprocess.run(["gh", *args], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.decode("utf-8", "replace").strip()
+
+
+def resolve_base(git: Git, base: str, head: str, branch_ref: str) -> tuple[str, str, str]:
+    """Return (base label, base sha, merge_base sha).
+
+    In a testcase review worktree that shares the engine repository's git dir, origin/develop points to the
+    engine repo and has no merge-base with testcase commits. Fall back to a matching testcase remote/ref or
+    to PR metadata via gh when available.
+    """
+    base_sha = git.rev(base)
+    if base_sha is not None:
+        mb = git.merge_base(base_sha, head)
+        if mb is not None:
+            return base, base_sha, mb
+    elif not base.startswith("origin/"):
+        raise CheckError(f"base {base!r} not found in {git.repo}")
+
+    base_branch = base[len("origin/"):] if base.startswith("origin/") else base
+    cur = git.current_branch()
+    pr_url = git.config(f"branch.{cur}.pr-url") if cur else None
+    if not pr_url and not branch_ref.startswith(("origin/", "refs/")):
+        pr_url = git.config(f"branch.{branch_ref}.pr-url")
+    pr_info = parse_pr_url(pr_url) if pr_url else None
+
+    # Fallback 1: check other remotes or local refs matching <base_branch> that share history with head.
+    remote_refs = git.refs("refs/remotes")
+    local_refs = git.refs("refs/heads")
+    candidates: list[tuple[int, str, str, str]] = []
+    for ref in remote_refs + local_refs:
+        if ref == base:
+            continue
+        is_remote = ref in remote_refs
+        if is_remote:
+            if not ref.endswith(f"/{base_branch}"):
+                continue
+        elif ref != base_branch:
+            continue
+        sha = git.rev(ref)
+        if sha is None:
+            continue
+        mb = git.merge_base(sha, head)
+        if mb is None:
+            continue
+        score = 3
+        if is_remote:
+            remote_name = ref.split("/", 1)[0]
+            url = (git.remote_url(remote_name) or "").lower()
+            if pr_info and f"{pr_info[0].lower()}/{pr_info[1].lower()}" in url:
+                score = 0
+            elif "cubrid-testcases" in url:
+                score = 1
+            else:
+                score = 2
+        candidates.append((score, ref, sha, mb))
+    if candidates:
+        candidates.sort(key=lambda item: (item[0], item[1]))
+        _, ref, sha, mb = candidates[0]
+        return ref, sha, mb
+
+    # Fallback 2: resolve base via gh PR metadata when branch.<cur>.pr-url points to the TC PR.
+    if pr_info and pr_url:
+        owner, repo_name, pr_num = pr_info
+        raw = _run_gh(["pr", "view", pr_url, "--json", "baseRefName,baseRefOid"], git.repo)
+        if raw:
+            try:
+                meta = json.loads(raw)
+            except json.JSONDecodeError:
+                meta = {}
+            base_ref_name = meta.get("baseRefName") or base_branch
+            base_oid = meta.get("baseRefOid")
+            if isinstance(base_oid, str) and git.rev(base_oid):
+                mb = git.merge_base(base_oid, head)
+                if mb:
+                    return f"{owner}/{repo_name}#{pr_num} base ({base_ref_name})", base_oid, mb
+            mb_raw = _run_gh(
+                ["api", f"repos/{owner}/{repo_name}/compare/{base_ref_name}...{head}", "--jq", ".merge_base_commit.sha"],
+                git.repo,
+            )
+            if mb_raw and git.rev(mb_raw):
+                mb = git.merge_base(mb_raw, head)
+                if mb:
+                    return f"{owner}/{repo_name}#{pr_num} base ({base_ref_name})", mb_raw, mb
+
+    if base_sha is None:
+        raise CheckError(f"base {base!r} not found in {git.repo}")
+    origin_url = git.remote_url("origin")
+    if origin_url:
+        raise CheckError(
+            f"no merge-base between {base} and {branch_ref} "
+            f"(origin is {origin_url}; pass --base <tc-base-sha> or run in the testcase repo clone)"
+        )
+    raise CheckError(f"no merge-base between {base} and {branch_ref}")
+
 
 def resolve_branch(git: Git, branch: str) -> tuple[str, str]:
     """Return (ref name used, sha). A bare tc/pr-N falls back to origin/tc/pr-N."""
@@ -774,13 +918,7 @@ def run_check(args: argparse.Namespace) -> dict:
         branch_ref = branch
     else:
         branch_ref, head = resolve_branch(git, branch)
-    base_sha = git.rev(args.base)
-    if base_sha is None:
-        raise CheckError(f"base {args.base!r} not found in {args.repo}")
-    proc = git.run("merge-base", base_sha, head, check=False)
-    if proc.returncode != 0:
-        raise CheckError(f"no merge-base between {args.base} and {branch_ref}")
-    merge_base = proc.stdout.decode().strip()
+    base_label, base_sha, merge_base = resolve_base(git, args.base, head, branch_ref)
     waivers = parse_waivers(args.waive or [])
 
     report = Report()
@@ -847,7 +985,7 @@ def run_check(args: argparse.Namespace) -> dict:
         "repo": args.repo,
         "branch": branch_ref,
         "head": head,
-        "base": args.base,
+        "base": base_label,
         "merge_base": merge_base,
         "strict": bool(args.strict),
         "rulebook": rulebook,

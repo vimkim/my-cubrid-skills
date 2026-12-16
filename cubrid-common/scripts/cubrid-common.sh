@@ -265,3 +265,165 @@ cubrid_detect_remote() {
 detect_cubrid_remote() {
   cubrid_detect_remote "$@"
 }
+
+_cubrid_push_url_owner() {
+  local url="$1"
+  printf '%s' "$url" | sed -nE 's#^.*github\.com[:/]([^/]+)/[Cc][Uu][Bb][Rr][Ii][Dd](\.git)?$#\1#p'
+}
+
+cubrid_resolve_pr_push_remote() {
+  local pr="" head_owner="" branch="" dir="$PWD"
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --pr)
+        pr="${2:-}"
+        shift 2
+        ;;
+      --head-owner)
+        head_owner="${2:-}"
+        shift 2
+        ;;
+      --branch)
+        branch="${2:-}"
+        shift 2
+        ;;
+      --dir)
+        dir="${2:-}"
+        shift 2
+        ;;
+      *)
+        cubrid_common_fail "Unknown option for cubrid_resolve_pr_push_remote: $1"
+        return 2
+        ;;
+    esac
+  done
+
+  cubrid_require_git_worktree "$dir" || return 1
+
+  if [[ -z "$branch" ]]; then
+    branch=$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
+    if [[ -z "$branch" || "$branch" == "HEAD" ]]; then
+      cubrid_common_fail "Cannot resolve push remote from detached HEAD in $dir; pass --branch <name>."
+      return 1
+    fi
+  fi
+
+  if [[ -n "$pr" && -z "$head_owner" ]]; then
+    cubrid_require_command gh || return 1
+    if ! head_owner=$(gh pr view "$pr" --repo CUBRID/cubrid --json headRepositoryOwner --jq '.headRepositoryOwner.login // empty' 2>/dev/null) || [[ -z "$head_owner" ]]; then
+      cubrid_common_fail "Could not resolve headRepositoryOwner for CUBRID/cubrid PR #$pr"
+      return 1
+    fi
+  fi
+
+  local configured_remote=""
+  configured_remote=$(git -C "$dir" config --get "branch.${branch}.pushRemote" 2>/dev/null || true)
+  if [[ -z "$configured_remote" ]]; then
+    configured_remote=$(git -C "$dir" config --get remote.pushDefault 2>/dev/null || true)
+  fi
+
+  local remote push_url url_owner
+  local head_owner_lc=""
+  if [[ -n "$head_owner" ]]; then
+    head_owner_lc=$(printf '%s' "$head_owner" | tr '[:upper:]' '[:lower:]')
+  fi
+
+  if [[ -n "$head_owner_lc" ]]; then
+    if [[ -n "$configured_remote" ]]; then
+      push_url=$(git -C "$dir" remote get-url --push "$configured_remote" 2>/dev/null || true)
+      url_owner=$(_cubrid_push_url_owner "$push_url" | tr '[:upper:]' '[:lower:]')
+      if [[ -z "$push_url" || "$url_owner" != "$head_owner_lc" ]]; then
+        cubrid_common_fail "Configured push remote '$configured_remote' ($push_url) does not match PR headRepositoryOwner '$head_owner'."
+        return 1
+      fi
+      printf '%s\n' "$configured_remote"
+      return 0
+    fi
+
+    local matches=()
+    while IFS= read -r remote; do
+      [[ -z "$remote" ]] && continue
+      push_url=$(git -C "$dir" remote get-url --push "$remote" 2>/dev/null || true)
+      url_owner=$(_cubrid_push_url_owner "$push_url" | tr '[:upper:]' '[:lower:]')
+      if [[ "$url_owner" == "$head_owner_lc" ]]; then
+        matches+=("$remote")
+      fi
+    done < <(git -C "$dir" remote | sort)
+
+    if [[ ${#matches[@]} -eq 0 ]]; then
+      cubrid_common_fail "No git remote push URL matches $head_owner/cubrid in $dir."
+      return 1
+    fi
+    if [[ "$head_owner_lc" == "vimkim" ]] && printf '%s\n' "${matches[@]}" | grep -qx 'vk'; then
+      printf 'vk\n'
+      return 0
+    fi
+    if [[ "$head_owner_lc" == "cubrid" ]] && printf '%s\n' "${matches[@]}" | grep -qx 'origin'; then
+      printf 'origin\n'
+      return 0
+    fi
+    printf '%s\n' "${matches[0]}"
+    return 0
+  fi
+
+  if [[ -n "$configured_remote" ]]; then
+    push_url=$(git -C "$dir" remote get-url --push "$configured_remote" 2>/dev/null || true)
+    if [[ -z "$push_url" ]]; then
+      cubrid_common_fail "Configured push remote '$configured_remote' has no valid URL in $dir."
+      return 1
+    fi
+    url_owner=$(_cubrid_push_url_owner "$push_url" | tr '[:upper:]' '[:lower:]')
+    if [[ "$url_owner" == "cubrid" && ! "$branch" =~ ^feature/ ]]; then
+      cubrid_common_fail "Configured push remote '$configured_remote' points to CUBRID/cubrid for non-feature branch '$branch'; pass --pr <N>, --head-owner CUBRID, or set branch.${branch}.pushRemote to your fork remote."
+      return 1
+    fi
+    printf '%s\n' "$configured_remote"
+    return 0
+  fi
+
+  if [[ "$branch" =~ ^feature/ ]]; then
+    local upstream_matches=()
+    while IFS= read -r remote; do
+      [[ -z "$remote" ]] && continue
+      push_url=$(git -C "$dir" remote get-url --push "$remote" 2>/dev/null || true)
+      url_owner=$(_cubrid_push_url_owner "$push_url" | tr '[:upper:]' '[:lower:]')
+      if [[ "$url_owner" == "cubrid" ]]; then
+        upstream_matches+=("$remote")
+      fi
+    done < <(git -C "$dir" remote | sort)
+
+    if [[ ${#upstream_matches[@]} -eq 0 ]]; then
+      cubrid_common_fail "No git remote push URL matches CUBRID/cubrid for feature branch '$branch'."
+      return 1
+    fi
+    if printf '%s\n' "${upstream_matches[@]}" | grep -qx 'origin'; then
+      printf 'origin\n'
+      return 0
+    fi
+    printf '%s\n' "${upstream_matches[0]}"
+    return 0
+  fi
+
+  local fork_matches=()
+  while IFS= read -r remote; do
+    [[ -z "$remote" ]] && continue
+    push_url=$(git -C "$dir" remote get-url --push "$remote" 2>/dev/null || true)
+    url_owner=$(_cubrid_push_url_owner "$push_url" | tr '[:upper:]' '[:lower:]')
+    if [[ -n "$url_owner" && "$url_owner" != "cubrid" ]]; then
+      fork_matches+=("$remote")
+    fi
+  done < <(git -C "$dir" remote | sort)
+
+  if printf '%s\n' "${fork_matches[@]}" | grep -qx 'vk'; then
+    printf 'vk\n'
+    return 0
+  fi
+  if [[ ${#fork_matches[@]} -eq 1 ]]; then
+    printf '%s\n' "${fork_matches[0]}"
+    return 0
+  fi
+
+  cubrid_common_fail "Cannot safely infer fork push remote for branch '$branch' in $dir; pass --pr <N>, --head-owner <owner>, or set branch.${branch}.pushRemote."
+  return 1
+}

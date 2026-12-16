@@ -83,7 +83,7 @@ authorized by the user's Git workflow nor listed.
 
 ### Source push, when listed
 
-Recheck the local source revision, branch, and push remote against the proposal.
+Recheck the local source revision, branch, and push remote against the proposal. Verify the target remote's push URL against `gh pr view <PR> --repo CUBRID/cubrid --json headRepositoryOwner` (for existing PRs) or `branch.<name>.pushRemote` / `cubrid_resolve_pr_push_remote` (for new PRs) before running `git push`, never defaulting to `origin` (`CUBRID/cubrid`).
 Push the approved source branch to the recorded repository and verify its remote
 commit equals `SOURCE_COMMIT`. Record that result so the skill's own successful
 push is not mistaken for an outside source change on retry. Skip an already

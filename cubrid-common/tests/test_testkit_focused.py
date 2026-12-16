@@ -535,6 +535,30 @@ class TestkitFocusedTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("requires JDK 8", result.stderr)
 
+    def test_preflight_warns_when_path_java_is_a_mise_shim(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env, head = self.preflight_fixture(root, installed_commit="placeholder")
+            self.write(
+                Path(env["CUBRID"]) / "bin" / "cubrid_rel",
+                "#!/bin/sh\n"
+                f"echo 'CUBRID 11.5.0 (11.5.0.2602-{head[:7]}) "
+                "(64bit debug build for Linux)'\n",
+                executable=True,
+            )
+            shims = root / "shims"
+            shims.mkdir()
+            mise = self.write(root / "brew" / "mise", "#!/bin/sh\nexit 0\n", executable=True)
+            (shims / "java").symlink_to(mise)
+            env["PATH"] = f"{shims}:{env['PATH']}"
+
+            result = self.run_cli(root, "preflight", "--suite", "shell", env=env)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("PATH java resolves to a mise shim", result.stderr)
+            self.assertIn("prepend", result.stderr)
+            self.assertIn(str(Path(env["JAVA_HOME"]).resolve() / "bin"), result.stderr)
+
     def sql_result_fixture(
         self, root: Path, *, failed: bool = False
     ) -> tuple[Path, Path, Path]:

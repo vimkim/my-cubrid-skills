@@ -493,6 +493,14 @@ def preflight(suite: str, allow_commit_mismatch: bool, selection: Path | None = 
     ):
         fail(f"native {suite} requires JDK 8; selected javac reports {java_version!r}")
 
+    which_java = shutil.which("java")
+    if which_java is not None and Path(which_java).resolve().name == "mise":
+        print(
+            f"WARNING: PATH java resolves to a mise shim ({which_java}); under an isolated HOME, "
+            f"prepend {java_home / 'bin'} ahead of PATH so bare java calls do not hang on mise.",
+            file=sys.stderr,
+        )
+
     # The run keeps CUBRID_JAVA_HOME, and the PL server starts from it. A JDK newer than 8
     # fails at server start ("PL server can not be started"), so stop here instead.
     cubrid_java_home = os.environ.get("CUBRID_JAVA_HOME", "")

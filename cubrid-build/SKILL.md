@@ -113,6 +113,20 @@ Run ctest only:
 direnv exec . just ctest
 ```
 
+DB-backed ctest fixtures (for example OOS unit tests in `unit_tests/oos/CMakeLists.txt`) capture `$ENV{CUBRID_DATABASES}` at CMake configure time inside `CTestTestfile.cmake` (`cmake -E env CUBRID_DATABASES=...`). If configure ran before `cub-workenv init` (while runtime was `build-only` and `CUBRID_DATABASES` was empty), `oos_setup_db` fails with `CUBRID_DATABASES must be set` even when exported at runtime, and running the test binary directly skips the fixture and asserts in `ServerEnv::StartServer`. After `cub-workenv init` initializes the worktree runtime (`CUBRID_RUNTIME_READY=1` and non-empty `CUBRID_DATABASES` under `direnv exec .`), reconfigure before running DB-backed ctests:
+
+```bash
+direnv exec . just configure
+```
+
+`just ctest` (`core::ctest`) runs all configured ctests and accepts no test filter. To run a single ctest with its fixture, run:
+
+```bash
+direnv exec . sh -c 'ctest --test-dir "$CUBRID_BUILD_DIR" -R "^<test_name>$" --output-on-failure'
+```
+
+Run worktree `db::*` recipes through `direnv exec .` (outside a loaded env, `PRESET_MODE` is unset), and stop CUBRID services with `cubrid service stop` (not `cubrid master stop`).
+
 For CTP replay, initialize JDBC and configure/build before running the selected test:
 
 ```bash

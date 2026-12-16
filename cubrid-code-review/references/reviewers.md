@@ -36,6 +36,8 @@ For a shared question, investigate independently before reading the other review
 
 For a candidate defect, create the smallest practical reproduction against the pinned implementation. Capture its command, working directory, inputs, expected behavior, actual output, exit status, and environment identity. Retain the probe and raw output for coordinator replay. Copied pseudocode or a stand-in implementation does not reproduce a production defect.
 
+Prove that a runtime probe actually exercises the target storage or code path before trusting a pass. For OOS (Out-of-row Overflow Storage) probes, do not construct long values with compressible patterns such as `repeat(...)`: CUBRID compresses repeated strings so records remain inline and never create OOS chains. Generate incompressible payloads (for example, pseudo-random or high-entropy bytes or strings) and verify OOS placement directly (for example, a non-null `oos_vfid`, non-zero OOS page/chunk allocation, or storage/debugger inspection) before recording the probe result as evidence.
+
 Prove that the reviewed change introduces or exposes the failure. Run the same check against the base when useful. Record any difference in prerequisites. Distinguish a source-induced compiler error from an unavailable dependency or broken test setup.
 
 If execution is unavailable, retain the hypothesis and source argument as an unverified risk. Specify the missing environment and the cheapest decisive check. Do not fabricate output or classify an unrun check as passed.

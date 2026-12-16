@@ -84,6 +84,13 @@ Since 2026-12-14, `vimkim` records post-merge follow-up items (from `@mhoh3963` 
 
 Outside `/cubrid-pr-merge`, direct `vimkim` to run `/cubrid-pr-merge <PR>` once `pr-final-merge-handoff plan` or `force-merge-plan` readiness passes rather than proposing manual close/merge steps, requesting ad-hoc merge permission, or running `gh pr merge` directly on an engine PR.
 
+## Colleague names
+
+Never guess or phonetically transliterate a colleague's Korean name from a romanized JIRA/GitHub display name or username (for example, guessing a Hangul spelling from `Yeunjun Lee` / `yjlee`) and state it as fact.
+
+- Look up verified Korean names first in `/home/vimkim/my-cubrid/cubrid-review-owners.toml` (`[[people]]` mapping GitHub `login` to Korean `name`) or in an explicit cached/live JIRA or repository document in the current task.
+- When no verified Korean name is present in those sources, keep the romanized display name and/or username verbatim (for example, `Yeunjun Lee (yjlee)`).
+
 ## Interpret team-leader assignment
 
 `hornetmj` is vimkim's development team 2 leader. When a CUBRID issue is assigned to `hornetmj`, the team leader has not yet decided who will implement it.

@@ -29,7 +29,7 @@ Co-Authored-By: <attribution trailer when the session requires one>
 ## Content
 
 - **Engine PR**: start with the problem (the AS-IS behavior and its consequence), then the fix (the TO-BE behavior). Add one bullet per significant change, named by file and function as in `heap_file.c: add heap_attrinfo_transform_to_disk_keep_form ()`. State what does not change when a reader would ask (`The log format does not change.`). Name PRs or issues that this one replaces.
-- **Testcase PR**: name each added or changed testcase path and the engine PR it covers (`CUBRID/cubrid#N`). Say what each case checks, as a short list when there are several checks.
+- **Testcase PR**: for standalone non-`tc/pr-*` TC PRs, name each added or changed testcase path and the engine PR it covers (`CUBRID/cubrid#N`), and say what each case checks as a short list. Note that `tc/pr-<N>` PRs are squash-merged automatically by `tc-pin.yml` (`app/cubrid-tc-sync-bot`), which composes the commit from the TC PR title, its non-merge commit messages, and `Co-authored-by: <engine PR author>`, so give `tc/pr-<N>` PRs a clear `[CBRD-NNNNN] ...` title and clean commit messages rather than passing `--message` to `pr-final-merge-handoff`.
 - Read the PR body, the diff (`gh pr diff`), and the linked issue. The commit list is not a source; it describes how the work went, not what it does.
 
 ## Check

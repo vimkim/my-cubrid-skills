@@ -1,16 +1,16 @@
 ---
 name: cubrid-pr-merge
-description: "Check readiness for a CUBRID engine PR that the user opened and is assigned to, and its tc/pr-N testcase PRs, write and lint squash commit messages, and immediately execute either the green-CI self-merge handoff (with automatic post-merge JIRA Resolved transition, work-tracker completion, and worktree cleanup) or an @mhoh3963 force-merge request comment when ready without pausing for commit-message confirmation."
+description: "Check readiness for a CUBRID engine PR that the user opened and is assigned to, and its bot-managed tc/pr-N testcase PRs, write and lint the engine squash commit message, and immediately execute either the green-CI engine self-merge (with automatic post-merge JIRA Resolved transition, work-tracker completion, worktree cleanup, and tc-pin stop detection) or an @mhoh3963 force-merge request comment when ready without pausing for commit-message confirmation."
 argument-hint: "<engine PR number>"
 disable-model-invocation: true
 ---
 
 # CUBRID PR Merge
 
-Run the final merge handoff of one `CUBRID/cubrid` PR (`pr-final-merge-handoff`), supporting both paths:
+Run the final merge handoff of one `CUBRID/cubrid` PR (`pr-final-merge-handoff`), supporting both paths (since `CUBRIDQA-1742`, `tc/pr-<N>` PRs are never merged or closed manually—`tc-pin` squash-merges changed ones and `tc-branch-finalize` closes empty ones after the engine PR merges):
 
-- **Path A (Green CI self-merge)**: when `plan` shows all required CI passed, reviews/threads/comments are clear, and linted squash commit messages are ready (`ready: true`, zero blockers), immediately run `execute` (TC PRs -> `Check TC PRs` -> engine PR) and then run post-merge cleanup (`work-tracker` completion, implementation worktree removal, and JIRA `Resolved (Fixed)` transition when no other open PRs or open EPIC sub-tasks remain, after the post-merge follow-up gate in Step 6) without pausing for confirmation.
-- **Path B (`@mhoh3963` automated force-merge request, `develop` target only)**: when required `gha-ci` failed solely due to PR-unrelated causes (`cubrid-tc-health` `likely_new == 0`, excluding `build (release)` and lint failures), OR the PR changes only `unit_tests/` files (with GitHub lint checks + local `ctest` passed), OR the PR changes only tracked submodule pointers (`cubridmanager`, `cubrid-jdbc`, `cubrid-cci`), once `force-merge-plan` reports `ready: true` (zero blockers) with linted squash commit message drafts, immediately run `force-merge-request` (keeping TC PRs open for `@mhoh3963`) without pausing for comment-draft confirmation.
+- **Path A (Green CI self-merge)**: when `plan` shows `Check TC PRs` and all required CI passed, engine and changed TC PR reviews/threads/comments are clear, and the linted `engine` squash commit message is ready (`ready: true`, zero blockers), immediately run `execute` (verifies engine + changed `tc/pr-<N>` live, then merges **only** the engine PR and returns immediately) and then run post-merge cleanup (`work-tracker` completion, implementation worktree removal, and JIRA `Resolved (Fixed)` transition when no other open PRs, open EPIC sub-tasks, or `tc-pin stopped` blocks remain, after the post-merge follow-up gate in Step 6) without pausing for confirmation.
+- **Path B (`@mhoh3963` automated force-merge request, `develop` target only)**: when required `gha-ci` failed solely due to PR-unrelated causes (`cubrid-tc-health` `likely_new == 0`, excluding `build (release)`, `Check TC PRs`, and lint failures), OR the PR changes only `unit_tests/` files (with GitHub lint checks + local `ctest` passed), OR the PR changes only tracked submodule pointers (`cubridmanager`, `cubrid-jdbc`, `cubrid-cci`), once `force-merge-plan` reports `ready: true` (zero blockers) with an optional linted `engine` squash commit message draft, immediately run `force-merge-request` (keeping TC PRs open for `tc-pin` after `@mhoh3963` merges the engine PR) without pausing for comment-draft confirmation.
 
 Take the engine PR number from `$ARGUMENTS`. If it is missing, ask for it.
 

@@ -81,20 +81,22 @@ integration branch still applies. Select source push routing using `CUBRID.md`;
 the usual personal fork is `github.com/vimkim/cubrid`. Routing is not
 publication permission.
 
-- **TC-only changes targeting `develop` or `feature/**`**: Do not create a
-  standalone PR directly in `CUBRID/cubrid-testcases` or
-  `CUBRID/cubrid-testcases-private-ex`, because standalone TC PRs cannot trigger
-  `gha-ci` directly. Follow
-  [TC-only changes (CI-carrier draft engine PR)](../cubrid-common/references/testcase-lifecycle.md#tc-only-changes-ci-carrier-draft-engine-pr):
-  prepare a CBRD ticket branch in `CUBRID/cubrid` with one empty commit
-  (`git commit --allow-empty`), draft a CI-carrier **draft** engine PR in
-  `CUBRID/cubrid` using the standard three-section body (`## Purpose`,
-  `## Implementation` noting no engine code changes, and `## Remarks` stating
-  that only the TC PR will be merged and this draft engine PR will be closed
-  without merging), then push the TC changes to the auto-created `tc/pr-<N>`
-  branch and run `cubrid-ci-trigger`. Reserve standalone TC-repository PRs for
-  bases without `TC Branch Sync` / `gha-ci` (such as `release/*`) or explicit
-  user requests.
+- **TC-only changes targeting `develop` or `feature/**`**: Under the `CUBRIDQA-1742`
+  `tc-sync-bot: merge-guard` ruleset on `develop`, `tc/pr-<N>` PRs cannot be
+  manually merged or closed. Follow
+  [TC-only changes (non-`tc/pr-*` PR and optional CI-carrier)](../cubrid-common/references/testcase-lifecycle.md#tc-only-changes-non-tcpr--pr-and-optional-ci-carrier):
+  open a non-`tc/pr-*` PR (fork or normal branch) directly in the testcase
+  repository and merge it once `tc-sync-bot: merge-guard` marks `OK to merge.`.
+  When `gha-ci` verification is needed first, temporarily prepare a CBRD ticket
+  branch in `CUBRID/cubrid` with one empty commit (`git commit --allow-empty`)
+  and draft a temporary CI-carrier **draft** engine PR in `CUBRID/cubrid`
+  targeting `<base>` via `cubrid-pr-create` (noting in `Remarks` that the draft
+  carrier exists only to run `gha-ci` on `tc/pr-<N>` and will be closed without
+  merging), run `cubrid-ci-trigger`, then close the draft carrier and merge the
+  non-`tc/pr-*` PR in the testcase repository (ensuring its head SHA differs
+  from any open `tc/pr-*` PR). Bases without `TC Branch Sync` / `merge-guard`
+  (such as `release/*`) and `cubrid-testcases-private` also use standalone
+  TC-repository PRs.
 
 Set `SOURCE_COMMIT` to the full hexadecimal source commit from
 `git rev-parse --verify 'HEAD^{commit}'`.

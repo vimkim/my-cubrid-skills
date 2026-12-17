@@ -50,6 +50,14 @@ On 2026-12-01, `vimkim` set `hornetmj` as the default reviewer for changed `tc/p
 - Assign `hornetmj` by default whenever a changed TC PR needs a reviewer (including to satisfy `cubrid-pr-flow`'s `tc_review_required` gate), unless `vimkim` explicitly specifies another reviewer.
 - Before running `gh pr edit --add-reviewer hornetmj`, check the live PR `reviews` and `reviewRequests`: if `hornetmj` is already requested or if his latest non-`COMMENTED` (and non-`PENDING`) review is already `APPROVED` (on any commit), do **not** re-request `hornetmj` (re-requesting would turn an existing approval back into a pending request).
 
+## Default engine PR reviewer
+
+On 2026-12-17, `vimkim` set `hornetmj`, the development team 2 leader, as a standing default reviewer for every engine PR that `vimkim` opens in `CUBRID/cubrid`.
+
+- Request `hornetmj` once the engine PR is Open (ready for review), with no separate confirmation. Never request reviewers on a Draft engine PR.
+- Keep the reviewers that GitHub or `vimkim` already requested. `hornetmj` is added to them and does not replace them.
+- Before running `gh pr edit --add-reviewer hornetmj`, make the same `reviews` and `reviewRequests` check as for [testcase PRs](#default-testcase-pr-reviewer), and do not re-request `hornetmj` when they are already requested or have already approved.
+
 ## Never re-request already-approved reviewers
 
 On 2026-12-02, `vimkim` established a strict no-re-request policy across all CUBRID repositories (`CUBRID/cubrid`, `CUBRID/cubrid-testcases`, and `CUBRID/cubrid-testcases-private-ex`) and all teammates/reviewers (`hornetmj` included):

@@ -1,16 +1,16 @@
 # Rerun evidence
 
-Read this for `suite-summary-v3` evidence produced by `/run rerun <source-run-id>`.
+Read this for a suite summary with a `rerun` field (v3 or v4), produced by `/run rerun <source-run-id>`.
 The command, manifest, and observation envelopes retain their existing versions.
 Each summary describes its own execution. Source cases are not merged into its
 counts or failure inventory.
 
 ## Validate the source
 
-`cubrid-ci verify` validates each v3 summary's source chain from retained
+`cubrid-ci verify` validates each rerun summary's source chain from retained
 files. It checks the derived source path, the pinned source digest, the ordinary
 summary, raw-index, provenance, failure-file, and count checks on every source,
-the selected Engine commit, cycles and chains longer than 32 runs, source
+the tested Engine, cycles and chains longer than 32 runs, source
 completion before the rerun started, and the `split.meta` Engine and testcase
 revisions. Its `rerun_sources` lists the validated chain, nearest source first.
 A suite whose verified `summary` is not `validated` has an unavailable or invalid

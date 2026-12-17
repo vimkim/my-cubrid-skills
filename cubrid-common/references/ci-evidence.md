@@ -75,7 +75,20 @@ In the `my-cubrid-docs` report, cite the CLI version, the query, the selected oc
 
 Use `CUBRID_TESTCASES_DIR` for SQL/medium, `CUBRID_TESTCASES_PRIVATE_EX_DIR` for shell. Record each root's Git identity and local changes. CI engine and testcase commits are independent. Current CI can select each testcase repository's own `tc/pr-N` branch or a fallback; inspect the actual tested configuration and checkout logs instead of assuming the branch name or revision.
 
-For current suite-summary v2, use each matching shard's `testcases.sha` and `testcases.branch`, reconciled with the plan by the collector. Use the shard's `build.sha`, producing run and attempt for Engine provenance. Historical formats need their own schema-specific identity validation; never assume a first message SHA proves all shards.
+Use each matching shard's `testcases.sha` and `testcases.branch`, reconciled with the plan by the collector, and the shard's `build.sha`, producing run and attempt for Engine provenance.
+
+A PR run tests a **tested merge**: a temporary merge of the PR head with its base tip. Suite summary v4 records it, and the collector proves it from the run's merge bundle:
+
+| Field | Meaning |
+|---|---|
+| `commit` | The selected PR head |
+| `tested.engine.sha` | The commit that was built; every `shards[].build.sha` equals it |
+| `tested.engine.merge.head`, `.base` | The parents of the tested merge; `head` equals `commit`. Absent when the suite tested `commit` itself |
+| `tested.testcases`, `tested.testtools` | The tested revision, its branch or pin, and its own merge parents |
+
+The tested merge is never pushed. Read Engine code from `head` and `base`, and cite both with each result: a failure can come from either side or from their combination. Testcase `sha` can also be such a merge; when the local object is absent, read the path from `tested.testcases.merge.head` and `.base`, and treat the source as exact only when both hold the same blob. Summaries v2 and v3 have no `tested`; their Engine is `commit` itself.
+
+`test_sql` reports `collection_failed` with `JUnit omits N testcases that summary_info reports` when CTP leaves nested SQL categories out of its JUnit XML ([CUBRIDQA-1693](https://jira.cubrid.org/browse/CUBRIDQA-1693), fix in [cubrid-testtools#793](https://github.com/CUBRID/cubrid-testtools/pull/793)). Report the suite as unvalidated because of that tool defect, separately from PR failures. Runs whose CTP includes the fix are free of it.
 
 Find the evidence-relative path using `rg --files` and confirm it is Git-tracked. When only a basename is available, enumerate matches and disambiguate using suite, message, configuration and source content. Reject path traversal and paths outside the intended repository. For a validated repository-relative `TC_PATH` and proven `TC_SHA`:
 

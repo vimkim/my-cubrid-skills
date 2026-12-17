@@ -129,9 +129,9 @@ For each failure, select the testcase SHA from the matching summary shard and ch
 
 `test_sql_by_cci` runs the `sql` cases through CCI on the release build. Its expected output is the `.answer_cci` file when one exists, otherwise the `.answer` file; the message's `** Expected :` line names the one used. Compare against that file, not the CSQL `.answer`.
 
-Require the recorded commit and full testcase path to exist, then read it with `git -C <repo> show <sha>:<path>`. Use the same form for related answer or fixture paths. Never checkout, reset, fetch, or modify the testcase repository. If the local object or path is absent, record the exact source as unknown and keep the conclusion bounded.
+Require the recorded commit and full testcase path to exist, then read it with `git -C <repo> show <sha>:<path>`. Use the same form for related answer or fixture paths. Never checkout, reset, fetch, or modify the testcase repository. If the local object or path is absent, record the exact source as unknown and keep the conclusion bounded. A PR run builds a tested merge of the PR head and its base tip, and its testcase revision can be a merge too: read [Map each TC to its repository](../cubrid-common/references/ci-evidence.md#map-each-tc-to-its-repository) for the fields and for sources that exist only in the merge.
 
-Inspect CUBRID code only from a local checkout proven to contain the manifest commit, using `git show <commit>:<path>` where practical. A different local `HEAD` is context, not exact evidence. Consult relevant material in `my-cubrid-docs` and `my-cubrid-jira` when it directly informs attribution.
+Inspect CUBRID code only from a local checkout proven to contain the manifest commit (and `tested.engine.merge.base`, when present), using `git show <commit>:<path>` where practical. A different local `HEAD` is context, not exact evidence. Consult relevant material in `my-cubrid-docs` and `my-cubrid-jira` when it directly informs attribution.
 
 ## 3a. Acquire and compare the exact merge-base baseline
 
@@ -159,6 +159,8 @@ mv "$ASSESSMENT_JSON.next" "$ASSESSMENT_JSON"
 `BASELINE` is `validated_exact`, `partial_exact`, `unavailable`, or `invalid`. It is `unavailable` when the installed CLI lacks `collect-base` or `verify`; source changes in another checkout do not establish installed support. The pins make `verify` reject a baseline resolved from another PR or head. The saved result's `.selection.baseline` target tip, exact merge base, and observation time establish the comparison identity. A malformed, partial, or missing baseline constrains comparison; preserve the independently verified head report.
 
 Compare each exact testcase path and observed signature with the validated baseline evidence, preserving test revisions and configuration differences. Classify head failures as `also_observed_on_base`, `additional_on_head`, or `uncomparable`, and record `base_only` separately. Partial comparison permits conclusions only for suites whose baseline `summary` is `validated`, and for matching cases within them. Neither a valid baseline nor the gate's permission establishes causality.
+
+When the head summary has `tested.engine.merge`, complete [Account for the tested base](../cubrid-common/references/ci-baseline.md#account-for-the-tested-base) before attributing a failure to the PR.
 
 ## 3b. Check testcase failure history
 
@@ -190,7 +192,7 @@ Lead with the result, analyzed scope, limitations, and next action. Put detailed
 
 1. Summary and limits of the conclusion.
 2. CI snapshot with each suite's state, run/attempt link, verdict, and reconciled counts.
-3. Evidence scope: exact commit, collection time, collector version, evidence directory, testcase revisions, and limitations.
+3. Evidence scope: exact commit, tested merge and its base when present, collection time, collector version, evidence directory, testcase revisions, and limitations.
 4. Failure inventory: suite, full testcase path, result, observed signature, baseline classification, category, PR relation, and confidence. Reconcile head, shared, additional, uncomparable, and baseline-only counts separately.
 5. Root-cause analysis grouped by cause. For every group, label observed evidence, inference, unknowns, falsifier, and next action.
 6. Baseline comparison: pinned head/target/merge-base identities, discovery coverage, selected runs/attempts, exact input revisions, affected-file equality evidence, configuration differences, and comparison limitations. Include an explicit unavailable-baseline statement when applicable.

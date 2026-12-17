@@ -21,9 +21,13 @@ Capture nonzero exits and JSON. Exit zero means complete collected evidence, inc
 
 Discovery follows all paginated exact-commit statuses and GitHub Actions check links, without a `pull_request` event filter or a repository-wide workflow scan. Its recorded coverage is a limit on discovery, not proof that unobserved CI never ran. Without exact links, an explicit run ID can select a candidate; do not guess from workflow `head_sha` or a run title. Selection uses greatest run ID, then report time, source, and record ID per suite; it pins the current attempt and preserves a newer unfinished execution. Explicit run selection does not manufacture a commit-attached status.
 
-The collector proves tested Engine identity using per-shard build provenance, independently of workflow revision and testcase revisions. A build produced by another run is valid when the consumed Engine SHA and producing execution reconcile. Synthetic merge-tree results are contextual unless their tested identity equals the requested Engine commit. Partial suites, inaccessible metadata, expired artifacts, or wrong Engine evidence leave the relevant baseline unavailable or unvalidated.
+The collector proves tested Engine identity using per-shard build provenance, independently of workflow revision and testcase revisions. A build produced by another run is valid when the consumed Engine SHA and producing execution reconcile. A run that tested a [tested merge](ci-evidence.md#map-each-tc-to-its-repository) of the requested commit is no exact baseline: `collect-base` reports it as unavailable. Partial suites, inaccessible metadata, expired artifacts, or wrong Engine evidence leave the relevant baseline unavailable or unvalidated.
 
 `--attempt` requires `--run-id`. Since remote suite artifacts are not attempt-addressable, an older attempt requires an already validated immutable local suite bundle under the commit evidence root. Missing cached evidence remains unavailable; digest or identity mismatches fail without a network bypass. Neither baseline lookup nor missing evidence authorizes CI triggers, cancellation, comments, source/testcase edits, or local merges.
+
+## Account for the tested base
+
+A failure can come from `tested.engine.merge.base` as well as from the PR head, and that base is usually newer than the merge base. When a validated head summary has `tested.engine.merge`, also run `cubrid-ci collect-commit <tested.engine.merge.base>` with the same suite filters, and `cubrid-ci verify` on its result without PR pins. Use a validated suite from it as the closer comparison: the same signature there shows that the failure predates the PR. Label it `tested base` in the report. It leaves the `baseline` field and the report mode unchanged. Many base commits have no run of their own; record `not_observed` as a missing comparison.
 
 ## Validate independently
 

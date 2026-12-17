@@ -16,9 +16,10 @@ Verify current project metadata before any authorized field mutation. Writing or
 - **`Affects Version/s` (`versions`):** Required for `Correct Error` in `CBRD` at issue creation and `Open -> Confirmed` triage (`APIS` and `TOOLS` are exempt). Use `guava` for `11.5`/`develop` defects (`11.5` auto-converts to `guava`), and never guess untested release versions. Optional for other types unless required by OOS routing below.
 - **`Affects Later Versions` (`customfield_214134`, `CBRD` only):** Set (`--affects-later-versions`) ONLY for `CBRD` defects starting at `10.2`, `11.0`, `11.2`, `11.3`, or `11.4` (pre-`10.2` issues start at `10.2`) that affect all later maintained versions through `guava` (auto-adds `10.2, 11.0, 11.2, 11.3, 11.4, guava`, excluding `10.1`/`11.1`). Leave unchecked for `guava`-only defects and patch/backport regressions.
 - **`QA Scenario` (`customfield_210565`, `CBRD` creation required, single-select):** Creation fails with HTTP 400 if omitted. Recommend one value in the drafting handoff:
-  - `Required`: the fix changes externally observable behavior (crash, wrong result, data loss, HA state change, SQL/CLI behavior).
-  - `Not Required`: no externally observable behavior changes (diagnostic-only change, TC/CI housekeeping, flaky or seems-broken TC sub-task).
-  - CLI flag: `--field 'QA Scenario={"value":"Required"}'` (triage may revise it).
+  - `Required`: the fix changes externally observable behavior (crash, wrong result, data loss, HA state change, SQL/CLI behavior), including **engine-suspected** flaky or seems-broken `CBRD` `Correct Error` issues.
+  - `Not Required`: no externally observable behavior changes (diagnostic-only change, TC/CI housekeeping, or **borderline** flaky/seems-broken `CBRD` `Task` until ANALYSIS confirms an engine defect).
+  - CLI flag: `--field 'QA Scenario={"value":"Required"}'` (triage or ANALYSIS may revise it).
+  - Clear TC-side defects go to `CUBRIDQA` `Task` (which has no `QA Scenario` field) and receive `--label flaky-tc` when confirmed flaky.
 - **`Planned Version(s)` (`customfield_210441`):** Reserved exclusively for triage (`cubrid todo` or `hornetmj`). Never set, mutate, propose mutating, or emit it.
 
 ## Baseline JIRA types

@@ -107,6 +107,8 @@ Use the narrowest suitable verification workflow when available:
 
 Read a helper skill only when that branch applies. If it is unavailable, use an equivalent reproducible check or record the missing verification. These helpers run inside the existing assignment and budget. They do not authorize additional agents or external publication.
 
+When reviewing testcase changes (including QA team TC-fix PRs in `CUBRID/cubrid-testcases` or `CUBRID/cubrid-testcases-private-ex`), also apply [Testcase change checks](references/reviewers.md#testcase-change-checks).
+
 Keep test harness changes in a disposable workspace. Record source, testcase, build, and configuration identities. A failed reproduction remains inconclusive when prerequisites are missing. Existing CI success does not establish an untested recovery or interleaving invariant.
 
 At the budget checkpoint, collect completed evidence and unresolved checks. Stop affected work at its target or explicit limit. Do not restart an agent to evade its budget. Preserve partial findings and create a handoff.

@@ -128,6 +128,14 @@ Check the affected replication and failover contracts:
 
 Trace the actual producer and consumer paths. If the change cannot affect HA, give the source-based reason and mark this role not applicable. Do not invent a requirement for unsupported rolling upgrades.
 
+## Testcase change checks
+
+When reviewing testcase changes (including QA team TC-fix PRs in `CUBRID/cubrid-testcases` or `CUBRID/cubrid-testcases-private-ex`), verify these three items:
+
+- **Original failure preservation:** Confirm the modified testcase still reproduces and catches the failure or invariant it was originally written to verify. Flag edits that mask a real engine defect by weakening assertions, loosening expect/grep patterns, skipping test steps, or suppressing errors.
+- **Answer-file change justification:** Whenever an `.answer` or expected-output file changes, verify the diff comes from an intended engine behavior change (citing the engine commit/PR or JIRA issue), not from accommodating an unintended regression or hiding flakiness.
+- **Unstable-move restoration:** If the fix resolves a shell TC previously quarantined under `shell/_25_unstable`, verify the PR restores it to its original path (or that restoration remains tracked on the open issue).
+
 ## Candidate finding record
 
 For each candidate, provide these fields:

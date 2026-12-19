@@ -73,7 +73,6 @@ Engine work on CUBRID spans JIRA triage, multi-submodule worktrees, preset CMake
 | [`cubrid-ci-trigger`](cubrid-ci-trigger/SKILL.md) | Trigger, rerun, or wait on GitHub Actions `gha-ci` for supported CUBRID PRs with duplicate-cancellation prevention |
 | [`cubrid-ci-analyze`](cubrid-ci-analyze/SKILL.md) | Collect exact-commit GitHub Actions evidence with `cubrid-ci`, add testcase-history context, and write failure-analysis reports |
 | [`cubrid-pr-merge`](cubrid-pr-merge/SKILL.md) | User-invoked: check readiness, lint squash commit messages, immediately merge TC/engine PRs (or request force merge), and auto-clean after a follow-up gate (JIRA `Resolved`, `work-tracker`, worktrees) |
-| [`cubrid-pr-patrol`](cubrid-pr-patrol/SKILL.md) | Supervise open CUBRID PR CI/lint failures in a Herdr Commander foreground loop, dispatching fixes to existing or new `CBRD-XXXXX-pr-YYYY` Space Leads until CI passes |
 
 ### 4. Reference & Operations
 

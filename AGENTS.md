@@ -8,7 +8,7 @@
 
 ## Directory structure
 
-Each top-level directory with a `SKILL.md` is a skill (18 remaining in this collection):
+Each top-level directory with a `SKILL.md` is a skill (19 remaining in this collection):
 
 - `cubrid-build/` — prepare, build, and test local CUBRID worktrees
 - `cubrid-performance/` — diagnose and optimize performance with optional baseline comparisons
@@ -18,6 +18,7 @@ Each top-level directory with a `SKILL.md` is a skill (18 remaining in this coll
 - `cubrid-ci-trigger/` — trigger CUBRID CI suites on GitHub PRs
 - `cubrid-pr-create/` — GitHub PR creation with CBRD title format
 - `cubrid-pr-merge/` — user-invoked final merge handoff with linted squash commit messages, a post-merge follow-up gate, and automatic JIRA/work-tracker/worktree cleanup
+- `cubrid-pr-merges/` — parallel batch final merge handoff for up to 10 engine PRs using one subagent per PR
 - `cubrid-code-review/` — budgeted CUBRID PR code review with specialists
 - `cubrid-jira-issue-write/` — JIRA issue report writer
 - `cubrid-manual-search/` — evidence-backed English/Korean CUBRID manual search

@@ -47,13 +47,14 @@ Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data
      - `unaddressed review/conversation comment(s)` (`data.review_comments`): `force-merge-plan` also checks top-level review bodies (`APPROVED`, `COMMENTED`, `CHANGES_REQUESTED` with substantive content) and non-bot PR conversation comments on both the engine PR and changed TC PRs. Show every item in `data.review_comments` (`repo`#`pr`, `id`, `kind`/`state`, `author`, `created_at`, `url`, `excerpt`; fetch the full body if truncated). Stop until addressed by a reply or non-base-merge code commit, OR — only when the user explicitly confirms in this session that specific items are already handled or intentionally waived — pass `--ack-review-comment <ID|URL>` (never auto-acknowledge).
      - `approval predates non-develop-merge commit(s)`: warn the user explicitly — `@mhoh3963`'s automated check requires approval after the last non-`develop`-merge code commit (except `submodule_pointer_only` PRs, which merge without review). **Never** automatically re-request an `APPROVED` reviewer (`cubrid-vimkim.md`).
      - `likely_new failure(s)` / `build (release)` failure / `lint check` failure: stop — cannot request force merge.
+     - `testcase PR is a draft`: any changed `tc/pr-<N>` PR (`files_changed > 0`) in Draft state blocks both `force-merge-plan` and `plan`/`execute` because `@mhoh3963`'s automated check rejects Draft changed TC PRs (`files_changed == 0` empty Draft TC PRs do not block). Run `gh pr ready "$TC_PR" --repo "$TC_REPO"` before proceeding.
      - `existing_request.state == "pending"`: report the pending comment URL (`24/7 check every 30 minutes`, or `weekdays 07~15 KST` for `.github/`/`.circleci/`/`Jenkinsfile` changes; contact `@mhoh3963` on Teams if urgent); warn the user not to edit the request comment (editing withdraws it) and not to push commits after requesting (commits invalidate merge); pass `--allow-re-request` only if the user explicitly wants a new comment.
      - `existing_request.state == "withdrawn"` / `"stale_after_push"` / `"held"`: surface the reason (`hold_excerpt` when held), ensure the issue is fixed, and post a **new** comment (never edit an old comment). Withdrawing does not prevent a merge: `@mhoh3963` merged the withdrawn request of #8845 once its hold reason was cleared. When the user wants the merge stopped, offer to convert the PR to draft (after approval) or to have the user tell `@mhoh3963` directly.
      - Warning `base merge(s) after the latest approval ... changed N line(s) of the PR diff` (`data.warnings`): a `develop` merge resolved a conflict, and `@mhoh3963` can hold the request until a reviewer approves the current head (#8845). It does not clear `data.ready`, but stop before `force-merge-request`: show the warning and ask the user whether to get a re-approval first (from the reviewer they name) or to request anyway.
      - `unit_tests_only`: collect/confirm the local `ctest` result summary for `--ctest-note`.
      - `ci_config_changed`: warn that `.github/`, `.circleci/`, or `Jenkinsfile` changes only merge weekdays 07:00–15:00 KST (Teams `@mhoh3963` if urgent).
      - If a TC PR is on a branch other than `tc/pr-<N>`, pass `--extra-tc-link <URL>`.
-  4. Write and lint squash commit message files (`lint-message`) per Step 3 for the engine PR and any changed TC PRs so the comment includes ready-to-use commit message drafts (optional if the user prefers the script's automatic PR summary; default is to include linted drafts).
+  4. Write and lint the engine squash commit message file (`lint-message`) per Step 3 so the comment includes a ready-to-use commit message draft (optional if the user prefers the script's automatic PR summary; default is to include a linted draft; `tc/pr-<N>` PRs are squash-merged by `tc-pin` using their PR titles).
   5. Re-run `force-merge-plan` with `--message` (when provided) and `--ctest-note` / `--extra-tc-link` / `--waive-reviewer` / `--ack-review-comment` if applicable, require `data.ready == true` with zero blockers, and record `$FINGERPRINT`. Do **not** pause to ask the user to confirm the commit message drafts or `data.comment_body`.
   6. Immediately run once (with the same `--message`, `--waive-reviewer`, `--ack-review-comment`, `--ctest-note`, `--extra-tc-link`, and `--allow-re-request` flags as step 5):
      ```bash
@@ -64,12 +65,13 @@ Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data
      - The approval checker output for every PR (omitted for engine PR when `submodule_pointer_only`).
      - The posted comment URL and the posted `data.comment_body` verbatim (so the user sees the commit message drafts that were posted).
      - Any JIRA `Handover` transition results (`data.jira_handover`: before/after status, skipped note, or warning if JIRA failed).
-     - That linked TC PRs remain open for `@mhoh3963`'s script to merge TC PRs first and then the engine PR, and that `@mhoh3963`'s automated script runs every 30 minutes 24/7 (weekdays 07:00–15:00 KST for CI config changes; contact `@mhoh3963` on Teams if urgent), with a warning against editing the request comment or pushing further commits. After `@mhoh3963` merges the PR, run the Step 6 cleanup. Its notice often lists follow-up items, and the cleanup gate classifies them before it resolves JIRA.
+     - That linked TC PRs remain open for `tc-pin` to squash-merge changed `tc/pr-<N>` PRs after `@mhoh3963` merges the engine PR, and that `@mhoh3963`'s automated script runs every 30 minutes 24/7 (weekdays 07:00–15:00 KST for CI config changes; contact `@mhoh3963` on Teams if urgent), with a warning against editing the request comment or pushing further commits. After `@mhoh3963` merges the PR, run the Step 6 cleanup. Its notice often lists follow-up items, and the cleanup gate classifies them before it resolves JIRA.
 
-Otherwise in Path A, handle `data.message_blockers`, `unresolved review thread(s)`, and `unaddressed review/conversation comment(s)`:
+Otherwise in Path A, handle `data.message_blockers`, `testcase PR is a draft`, `unresolved review thread(s)`, and `unaddressed review/conversation comment(s)`:
 
-- `squash message required (--message KEY=FILE)` (`data.message_blockers`) names one pull that the handoff merges and the `KEY` for its message. Step 3 writes it.
-- `unresolved review thread(s)` means GitHub will refuse that merge (`All comments must be resolved`). Settle this before any testcase PR changes, because the handoff merges the TC PRs first. The user resolves review threads personally; agents reply and leave them unresolved ([Review thread ownership](../cubrid-common/references/cubrid-vimkim.md#review-thread-ownership)). For each entry in `data.review_threads`, show the user its PR, path, first author, URL, and whether the latest reply addresses it:
+- `squash message required (--message KEY=FILE)` (`data.message_blockers`) names the engine PR (`engine`) and the `KEY` for its message. Step 3 writes it.
+- `testcase PR is a draft` means a changed `tc/pr-<N>` PR (`files_changed > 0`) is still Draft (empty `files_changed == 0` TC PRs do not block). Run `gh pr ready "$TC_PR" --repo "$TC_REPO"` before proceeding.
+- `unresolved review thread(s)` means GitHub will refuse that merge (`All comments must be resolved`). Settle this before merging the engine PR. The user resolves review threads personally; agents reply and leave them unresolved ([Review thread ownership](../cubrid-common/references/cubrid-vimkim.md#review-thread-ownership)). For each entry in `data.review_threads`, show the user its PR, path, first author, URL, and whether the latest reply addresses it:
 
   ```bash
   gh api graphql -f query='query($id: ID!) { node(id: $id) { ... on PullRequestReviewThread { comments(last: 3) { nodes { author { login } body } } } } }' -f id="$THREAD_ID"
@@ -90,15 +92,13 @@ An `ownership` blocker is final. It names the author, the assignees and the logi
 
 ## 3. Write the messages
 
-For each required `KEY`, write one message file (title line, blank line, body) in a new temporary directory, following the convention reference. Use the PR title, the PR body, `gh pr diff`, and the JIRA issue as sources:
+For `engine` (the only accepted key; `tc/pr-<N>` PRs are squash-merged by `tc-pin` using their PR titles, and passing TC repo `--message` keys is rejected), write one message file (title line, blank line, body) in a new temporary directory, following the convention reference. Use the PR title, the PR body, `gh pr diff`, and the JIRA issue as sources:
 
 | KEY | Pull |
 |---|---|
 | `engine` | `CUBRID/cubrid#<PR>` |
-| `cubrid-testcases` | the changed TC PR in `CUBRID/cubrid-testcases` |
-| `cubrid-testcases-private-ex` | the changed TC PR in `CUBRID/cubrid-testcases-private-ex` |
 
-Check each file until it passes:
+Check the file until it passes:
 
 ```bash
 pr-final-merge-handoff lint-message "$FILE" --pr "$PULL_NUMBER" --ticket "$KEY_OF_ENGINE_PR"
@@ -106,13 +106,13 @@ pr-final-merge-handoff lint-message "$FILE" --pr "$PULL_NUMBER" --ticket "$KEY_O
 
 ## 4. Verify the final plan
 
-Run the plan again with every message:
+Run the plan again with the engine message:
 
 ```bash
-pr-final-merge-handoff plan --pr "$PR" --message engine="$ENGINE_FILE" --message cubrid-testcases="$TC_FILE"
+pr-final-merge-handoff plan --pr "$PR" --message engine="$ENGINE_FILE"
 ```
 
-Pass only the keys from step 2 and any user-approved `--waive-reviewer` or `--ack-review-comment` flags. Require `ready` with zero blockers and empty `review_threads` and `review_comments`, and record the `fingerprint` line as `$FINGERPRINT`. It digests what execution covers: each pull's head and action, every squash message, the waivers, and any `--ack-review-comment` acknowledgments.
+Pass `--message engine=...` and any user-approved `--waive-reviewer` or `--ack-review-comment` flags. Require `ready` with zero blockers and empty `review_threads` and `review_comments`, and record the `fingerprint` line as `$FINGERPRINT`. It digests what execution covers: each pull's head and action, the squash message, the waivers, and any `--ack-review-comment` acknowledgments.
 
 Do **not** pause to ask the user to review or confirm the squash commit messages or steps when `plan` is `ready` with no blockers; proceed straight to Step 5. If any new blocker appeared, stop and report it.
 
@@ -121,10 +121,10 @@ Do **not** pause to ask the user to review or confirm the squash commit messages
 Immediately run once:
 
 ```bash
-pr-final-merge-handoff execute --pr "$PR" --yes --expect-fingerprint "$FINGERPRINT" --message engine="$ENGINE_FILE" --message cubrid-testcases="$TC_FILE"
+pr-final-merge-handoff execute --pr "$PR" --yes --expect-fingerprint "$FINGERPRINT" --message engine="$ENGINE_FILE"
 ```
 
-Use the same `--message`, `--waive-reviewer`, and `--ack-review-comment` arguments as the verified plan in Step 4. `execute` inspects all three repositories again first and stops before any GitHub change when the handoff is not `ready` (for example, a TC PR that now conflicts) or its fingerprint differs from `$FINGERPRINT` (a push, a message edit, a waiver change, or an acknowledgment change between `plan` and `execute`). If `execute` stops on a fingerprint mismatch or a newly introduced blocker, report it and stop (returning to Step 4 to re-verify before retrying). Other PRs landing on a target branch do not change the fingerprint; each merge instead requires live mergeability. During execution, the tool reruns the approval checker before each change, merges with the linted title and body, waits for a passing gate rerun, and stops when a pull changes or becomes unmergeable.
+Use the same `--message`, `--waive-reviewer`, and `--ack-review-comment` arguments as the verified plan in Step 4. `execute` inspects all three repositories again first and stops before any GitHub change when the handoff is not `ready` (for example, a changed TC PR that is still Draft or now conflicts) or its fingerprint differs from `$FINGERPRINT` (a push, a message edit, a waiver change, or an acknowledgment change between `plan` and `execute`). If `execute` stops on a fingerprint mismatch or a newly introduced blocker, report it and stop (returning to Step 4 to re-verify before retrying). Other PRs landing on a target branch do not change the fingerprint; each merge instead requires live mergeability. During execution, the tool reruns the approval checker before each change, merges only the engine PR with the linted title and body, and stops when a pull changes or becomes unmergeable (`tc-pin` and `tc-branch-finalize` handle `tc/pr-<N>` afterward).
 
 ## 6. Post-merge cleanup and report
 

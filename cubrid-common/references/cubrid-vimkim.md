@@ -112,3 +112,11 @@ Before recommending work from an issue's assignee, recheck the live issue and an
 `vimkim` does not have permission to set, modify, or clear `Planned Version(s)` (`customfield_210441`). Per company policy, only triage (`cubrid todo` or team lead `hornetmj`) may touch `Planned Version(s)`.
 
 During issue creation, updates, and transitions, set only `Affects Version/s` (`versions` via `--affects-version`, using `guava` for `11.5`/`develop`) and, for `CBRD` defects affecting a maintained major version (`10.2`, `11.0`, `11.2`, `11.3`, `11.4`) and all later maintained versions through `guava`, `Affects Later Versions` (`customfield_214134` via `--affects-later-versions`), plus `Fix Version/s` (`fixVersions` via `--fix-version`) when resolving via `Check in fix`. (`APIS` and `TOOLS` do not use `Affects Later Versions` and are exempt from the `Affects Version/s` requirement.)
+
+### `Planned Version` comments and AI-authored comment disclosure
+
+- **Option A (`Planned Version` comments)**: Do not post JIRA comments requesting `Planned Version` on unassigned / triage-pending issues by default unless `vimkim` explicitly asks in the current session. Let `Affects Version/s`, EPIC `Relates` links, and description rationale carry triage context.
+- When explicitly asked to post a comment mentioning `Planned Version`, clearly state both **AI authorship** and **assignment scope** so `hornetmj` does not mistake a triage note for a self-assignment request (`cubrid-jira comment` / `comment-update` reject `Planned Version` comments missing either marker on `org`):
+  - **Unassigned / triage-only (default)**: `[AI 작성 / 트리아지 참고 - 담당자 별도 배정 요청] ... (담당자는 트리아지에서 별도 배정 부탁드립니다.)`
+  - **Self-assigned (only when explicitly confirmed)**: `[AI 작성 / 담당 진행 예정] 제가 맡아 진행할 예정입니다. ...`
+- **General AI-authored JIRA comments**: Mark agent-authored JIRA comments with `[AI 작성]` or `(AI 작성)` (BMP-only, no emojis). When a comment starts with a fixed machine-parsed first line such as `[post-merge-followups] CUBRID/cubrid#<PR>`, keep line 1 intact and place `(AI 작성)` on a later line.

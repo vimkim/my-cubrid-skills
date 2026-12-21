@@ -20,7 +20,7 @@ Verify current project metadata before any authorized field mutation. Writing or
   - `Not Required`: no externally observable behavior changes (diagnostic-only change, TC/CI housekeeping, or **borderline** flaky/seems-broken `CBRD` `Task` until ANALYSIS confirms an engine defect).
   - CLI flag: `--field 'QA Scenario={"value":"Required"}'` (triage or ANALYSIS may revise it).
   - Clear TC-side defects go to `CUBRIDQA` `Task` (which has no `QA Scenario` field) and receive `--label flaky-tc` when confirmed flaky.
-- **`Planned Version(s)` (`customfield_210441`):** Reserved exclusively for triage (`cubrid todo` or `hornetmj`). Never set, mutate, propose mutating, or emit it.
+- **`Planned Version(s)` (`customfield_210441`):** Reserved exclusively for triage (`cubrid todo` or `hornetmj`). Never set, mutate, propose mutating, or emit it. Also do not post `Planned Version` request comments on unassigned issues by default; when explicitly asked by the user, use the triage-only or self-assigned AI-marked template enforced by `cubrid-jira comment` (see `cubrid-vimkim.md`).
 
 ## Baseline JIRA types
 

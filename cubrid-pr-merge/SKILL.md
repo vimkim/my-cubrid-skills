@@ -10,13 +10,13 @@ disable-model-invocation: true
 Run the final merge handoff of one `CUBRID/cubrid` PR (`pr-final-merge-handoff`), supporting both paths (since `CUBRIDQA-1742`, `tc/pr-<N>` PRs are never merged or closed manually—`tc-pin` squash-merges changed ones and `tc-branch-finalize` closes empty ones after the engine PR merges):
 
 - **Path A (Green CI self-merge)**: when `plan` shows `Check TC PRs` and all required CI passed, engine and changed TC PR reviews/threads/comments are clear, and the linted `engine` squash commit message is ready (`ready: true`, zero blockers), immediately run `execute` (verifies engine + changed `tc/pr-<N>` live, then merges **only** the engine PR and returns immediately) and then run post-merge cleanup (`work-tracker` completion, implementation worktree removal, and JIRA `Resolved (Fixed)` transition when no other open PRs, open EPIC sub-tasks, or `tc-pin stopped` blocks remain, after the post-merge follow-up gate in Step 6) without pausing for confirmation.
-- **Path B (`@mhoh3963` automated force-merge request, `develop` target only)**: when required `gha-ci` failed solely due to PR-unrelated causes (`cubrid-tc-health` `likely_new == 0`, excluding `build (release)`, `Check TC PRs`, and lint failures), OR the PR changes only `unit_tests/` files (with GitHub lint checks + local `ctest` passed), OR the PR changes only tracked submodule pointers (`cubridmanager`, `cubrid-jdbc`, `cubrid-cci`), once `force-merge-plan` reports `ready: true` (zero blockers) with an optional linted `engine` squash commit message draft, immediately run `force-merge-request` (keeping TC PRs open for `tc-pin` after `@mhoh3963` merges the engine PR) without pausing for comment-draft confirmation.
+- **Path B (`@mhoh3963` automated force-merge request, `develop` target only)**: when required `gha-ci` failed solely due to PR-unrelated causes (`cubrid-tc-health` `likely_new == 0`, excluding `build (release)`, `Check TC PRs`, and lint failures), OR the PR changes only `unit_tests/` files (with GitHub lint checks + local `ctest` passed), OR the PR changes only tracked submodule pointers (`cubridmanager`, `cubrid-jdbc`, `cubrid-cci`), once `force-merge-plan` reports `ready: true` (zero blockers) with an optional linted `engine` squash commit message draft, immediately run `force-merge-request` (keeping TC PRs open for `tc-pin` after `@mhoh3963` merges the engine PR, and best-effort transitioning `Confirmed`/`Analysis`/`Develop` JIRA tickets forward to `Handover`) without pausing for comment-draft confirmation.
 
 Take the engine PR number from `$ARGUMENTS`. If it is missing, ask for it.
 
 The handoff covers only an engine PR that the current user (the `gh api user` login) both opened and is assigned to; the author merges anyone else's PR. `pr-final-merge-handoff` enforces this with an `ownership` blocker.
 
-Explicit user invocation of `/cubrid-pr-merge <PR>` authorizes immediate execution when `ready: true` (zero blockers). Any blocker requiring human input (such as unresolved review threads, unaddressed `review_comments`, reviewer waivers, missing local `ctest` evidence for `unit_tests_only`, or a pending force-merge request) still stops and asks the user.
+Explicit user invocation of `/cubrid-pr-merge <PR>` authorizes immediate execution when `ready: true` (zero blockers). Any blocker requiring human input (such as unresolved review threads, unaddressed `review_comments`, reviewer waivers, missing local `ctest` evidence for `unit_tests_only`, or a pending force-merge request) still stops and asks the user. Note for JIRA kanban status: when `/cubrid-pr-merge` stops on a blocker after team review is already complete (e.g., CI failure, conflict, or re-review wait) or after at least one merge/force-merge request, the ticket belongs in `Handover` rather than `Develop`.
 
 ## 1. Load the policy
 
@@ -59,10 +59,11 @@ Read `data.steps`, `data.testcases`, `data.approvals`, `data.ci_evidence`, `data
      ```bash
      pr-final-merge-handoff force-merge-request --pr "$PR" --yes --expect-fingerprint "$FINGERPRINT" [--message engine="$ENGINE_FILE" ...]
      ```
-     If `force-merge-request` stops due to fingerprint drift or a new blocker, stop and report it.
+     `force-merge-request` automatically performs best-effort forward-only JIRA transition to `Handover` (`Confirmed`/`Analysis` → `Start Develop` → `Develop`, `Develop` → `Accept the fix` → `Handover`, skipping `Open` or `Handover`+ statuses) right after posting the `@mhoh3963` comment, without failing the posted request if JIRA errors. If `force-merge-request` stops due to fingerprint drift or a new blocker, stop and report it.
   7. Report:
      - The approval checker output for every PR (omitted for engine PR when `submodule_pointer_only`).
      - The posted comment URL and the posted `data.comment_body` verbatim (so the user sees the commit message drafts that were posted).
+     - Any JIRA `Handover` transition results (`data.jira_handover`: before/after status, skipped note, or warning if JIRA failed).
      - That linked TC PRs remain open for `@mhoh3963`'s script to merge TC PRs first and then the engine PR, and that `@mhoh3963`'s automated script runs every 30 minutes 24/7 (weekdays 07:00–15:00 KST for CI config changes; contact `@mhoh3963` on Teams if urgent), with a warning against editing the request comment or pushing further commits. After `@mhoh3963` merges the PR, run the Step 6 cleanup. Its notice often lists follow-up items, and the cleanup gate classifies them before it resolves JIRA.
 
 Otherwise in Path A, handle `data.message_blockers`, `unresolved review thread(s)`, and `unaddressed review/conversation comment(s)`:

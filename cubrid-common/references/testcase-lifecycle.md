@@ -40,7 +40,7 @@ Each testcase repository has its own rulebook, and it overrides this collection,
 4. A changed old TC (status `M`) also gets the checks (writing-rules "Changing an existing TC"). Use `--waive <path>:<reason>` only when the user approves that waiver, and put the reason in the TC PR body. For the `cubrid-pr-flow` gate, add the same waiver to its `config.json` as `"tc_rules_waivers": {"<PR>": ["<path>:<reason>"]}`.
 5. Put the checker's summary line in the TC PR evidence. A passing run proves the format only. Check by reading that the labels and Coverage match what each query and its answer file show, that the TC exercises the bug path, and that its placement, file split, and any known wrong results follow the rulebook. The self-review covers these points too.
 
-`cubrid-pr-flow` runs the same checker before it posts `/run` and blocks CI with `tc_rules_violation` on exit `1`. Commit message warnings (`Add sql testcase for …` / `Revise testcase for …`, `sql/AGENTS.md`) apply to the next commit only. Do not rewrite pushed `tc/pr-<N>` history to fix them.
+`cubrid-pr-flow` runs the same checker before it posts `/run` and blocks CI with `tc_rules_violation` on exit `1`. Commit message warnings (`Add|Stabilize|Revise|Extend|Refactor|Fix testcase for …`, `sql/AGENTS.md`, `shell/AGENTS.md`) apply to the next commit only. Do not rewrite pushed `tc/pr-<N>` history to fix them.
 
 ## Push TC branches against pinned CI
 

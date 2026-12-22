@@ -1,8 +1,10 @@
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -88,7 +90,7 @@ class TcRulesCheckTest(unittest.TestCase):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "--allow-empty", "-m", message)
 
-    def add_tc(self, name="cbrd_99999", sql=GOOD_SQL, answer=GOOD_ANSWER, message="Add sql testcase for demo"):
+    def add_tc(self, name="cbrd_99999", sql=GOOD_SQL, answer=GOOD_ANSWER, message="Add testcase for demo"):
         self.write(f"{TC_DIR}/cases/{name}.sql", sql)
         if answer is not None:
             self.write(f"{TC_DIR}/answers/{name}.answer", answer)
@@ -351,7 +353,7 @@ drop table t_demo;""")
     def test_warnings_for_path_and_expected_comment(self):
         self.write("sql/misc/cases/cbrd_99999_1.sql", GOOD_SQL.replace("select a from", "-- expect 1 row\nselect a from"))
         self.write("sql/misc/answers/cbrd_99999_1.answer", GOOD_ANSWER)
-        self.commit("Add sql testcase for demo")
+        self.commit("Add testcase for demo")
         rc, data = self.run_check()
         self.assertEqual(rc, 0, data["findings"])
         warnings = self.codes(data, "warning")
@@ -439,6 +441,47 @@ drop table t_demo;""")
         rc, data = self.run_check()
         self.assertEqual(rc, 0, data["findings"])
         self.assertIn("answer-not-changed", self.codes(data, "warning"))
+
+    def test_session_variables_require_drop_variable(self):
+        good = GOOD_SQL.replace(
+            "drop table t_demo;",
+            "set @x = 1;\nselect @y := 2, a into @a_out, @b_out from t_demo where a = @x;\n"
+            "drop variable @x, @a_out, @b_out;\ndrop variable y;\ndrop table t_demo;",
+        )
+        self.add_tc(sql=good)
+        rc, data = self.run_check()
+        self.assertEqual(rc, 0, data["findings"])
+
+        for bad_stmt in (
+            "set @x = 1;",
+            "select @y := 1 from db_root;",
+            "select 1 into @z from db_root;",
+            "set @re = 1;\ndrop variable @re;\nset @re = 2;",
+        ):
+            with self.subTest(bad_stmt=bad_stmt):
+                self.tmp.cleanup()
+                self.setUp()
+                self.add_tc(sql=GOOD_SQL.replace("drop table t_demo;", f"{bad_stmt}\ndrop table t_demo;"))
+                rc, data = self.run_check()
+                self.assertEqual(rc, 1, data["findings"])
+                self.assertIn("session-variable-undropped", self.codes(data))
+
+    def test_commit_subject_accepts_six_rulebook_verbs_and_warns_legacy(self):
+        for verb in ("Add", "Stabilize", "Revise", "Extend", "Refactor", "Fix"):
+            with self.subTest(verb=verb):
+                self.tmp.cleanup()
+                self.setUp()
+                self.add_tc(message=f"{verb} testcase for demo")
+                rc, data = self.run_check()
+                self.assertEqual(rc, 0, data["findings"])
+                self.assertNotIn("commit-subject", self.codes(data, "warning"))
+
+        self.tmp.cleanup()
+        self.setUp()
+        self.add_tc(message="Add sql testcase for legacy subject")
+        rc, data = self.run_check()
+        self.assertEqual(rc, 0, data["findings"])
+        self.assertIn("commit-subject", self.codes(data, "warning"))
 
     def test_non_ascii_path_is_checked(self):
         self.add_tc(name="cbrd_99999_caf\u00e9", sql=GOOD_SQL.replace("evaluate 'Case 1", "evaluate 'case 1"))
@@ -561,7 +604,7 @@ rm -rf "$db" out.log
 finish
 """
 
-    def add_shell_tc(self, path="shell/_40_guava/cbrd_99999/cases/cbrd_99999.sh", script=None, message="Add shell testcase for demo"):
+    def add_shell_tc(self, path="shell/_40_guava/cbrd_99999/cases/cbrd_99999.sh", script=None, message="Add testcase for demo"):
         self.write(path, self.GOOD_SHELL if script is None else script)
         self.commit(message)
 
@@ -654,6 +697,43 @@ finish
         errors = self.codes(data)
         self.assertIn("shell-stray-artifact", errors)
         self.assertIn("shell-windows-code", errors)
+
+    def test_shell_elf_binary_and_archive_detection(self):
+        self.write("shell/_40_guava/cbrd_99999/cases/tool_bin", b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 16)
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            payload = b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 8
+            info = tarfile.TarInfo(name="pkg/helper_bin")
+            info.size = len(payload)
+            tf.addfile(info, io.BytesIO(payload))
+        self.write("shell/_40_guava/cbrd_99999/cases/pkg.tar.gz", buf.getvalue())
+        self.add_shell_tc()
+        rc, data = self.run_check()
+        self.assertEqual(rc, 1)
+        self.assertIn("shell-elf-binary", self.codes(data))
+        self.assertIn("shell-elf-in-archive", self.codes(data, "warning"))
+
+    def test_shell_cross_tc_cases_and_gdb_call_rules(self):
+        common_ok = self.GOOD_SHELL.replace("set -x", "set -x\n. ../../common/ctp_run.sh")
+        self.add_shell_tc(script=common_ok)
+        rc, data = self.run_check()
+        self.assertEqual(rc, 0, data["findings"])
+
+        bad = (
+            self.GOOD_SHELL.replace("set -x", "set -x\n. ../../_01_other/cases/common_func.sh\ngdb -batch -ex 'call foo()'")
+            .replace(
+                "finish\n",
+                "gdb -p $pid <<'GDB_EOF'\ncall bar_func()\nquit\nGDB_EOF\nfinish\n",
+            )
+        )
+        self.tmp.cleanup()
+        self.setUp()
+        self.add_shell_tc(script=bad)
+        rc, data = self.run_check()
+        self.assertEqual(rc, 1)
+        self.assertIn("shell-other-tc-cases", self.codes(data))
+        gdb_warnings = [f for f in data["findings"] if f["code"] == "shell-gdb-call"]
+        self.assertEqual(len(gdb_warnings), 2, data["findings"])
 
     def test_shell_waiver_works(self):
         self.add_shell_tc(script=self.GOOD_SHELL.replace("#!/bin/bash\n", "#!/bin/sh\n"))

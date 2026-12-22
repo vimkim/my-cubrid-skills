@@ -20,11 +20,14 @@ updates the remote-tracking refs of the base and the branch before the check.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
@@ -33,8 +36,8 @@ SCHEMA_VERSION = 1
 # The rulebook revision that these checks were written against. A newer rulebook on the base branch prints a
 # warning so that the checker gets synced (git log -1 origin/develop -- sql/rules/writing-rules.md).
 RULEBOOK_PATH = "sql/rules/writing-rules.md"
-RULEBOOK_SYNC_COMMIT = "ebe52dcbb8d1e97ffe68316ce8d92baf75c9c377"
-RULEBOOK_SYNC_BLOB = "176a848a93dc1a9a8ad5d728416e309c0e0abdec"
+RULEBOOK_SYNC_COMMIT = "14f8dbb4971b89f4f365e6b5757084e7b0ec113e"
+RULEBOOK_SYNC_BLOB = "587ac1b0f51cc7a00958690cd27eacda868441fc"
 
 RULES_URL = "sql/rules/writing-rules.md"
 R_PLACE = f"{RULES_URL}#place-and-files"
@@ -88,11 +91,22 @@ EXPECTED_VALUE_COMMENT_RE = re.compile(
 )
 PROC_START_RE = re.compile(r"^\s*create\s+(?:or\s+replace\s+)?(procedure|function|trigger)\b", re.IGNORECASE)
 PROC_END_RE = re.compile(r"^\s*end(?:\s+(\w+))?\s*;\s*$", re.IGNORECASE)
-COMMIT_SUBJECT_RE = re.compile(r"^(Add sql testcase for |Revise testcase for )")
+COMMIT_SUBJECT_RE = re.compile(r"^(?:Add|Stabilize|Revise|Extend|Refactor|Fix) testcase for ")
+
+SET_VAR_STMT_RE = re.compile(r"^\s*set\s+", re.IGNORECASE)
+SET_NON_VAR_STMT_RE = re.compile(
+    r"^\s*set\s+(?:system\s+parameters|names|optimization|transaction|trigger|trace|timezone)\b", re.IGNORECASE
+)
+DROP_VAR_STMT_RE = re.compile(r"^\s*drop\s+(?:session\s+)?variable\b", re.IGNORECASE)
+VAR_ASSIGN_RE = re.compile(r"@([A-Za-z_][A-Za-z0-9_]*)\s*(?::?=)")
+VAR_INLINE_ASSIGN_RE = re.compile(r"@([A-Za-z_][A-Za-z0-9_]*)\s*:=")
+VAR_INTO_RE = re.compile(r"\binto\s+(:?@[A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*:?@[A-Za-z_][A-Za-z0-9_]*)*)", re.IGNORECASE)
+VAR_NAME_RE = re.compile(r"@?([A-Za-z_][A-Za-z0-9_]*)")
+VAR_AT_NAME_RE = re.compile(r"@([A-Za-z_][A-Za-z0-9_]*)")
 
 SHELL_RULEBOOK_PATH = "shell/rules/writing-rules.md"
-SHELL_RULEBOOK_SYNC_COMMIT = "ddc1e61bbf218da9f58dc27bd129d9203820ffd5"
-SHELL_RULEBOOK_SYNC_BLOB = "e783b62c060c27155ba38a93966e8dc99ced40af"
+SHELL_RULEBOOK_SYNC_COMMIT = "88df2985eac6f67221facbb3db6dae54a45e9b28"
+SHELL_RULEBOOK_SYNC_BLOB = "9a28b026ab573733b80738c6027fbee5e4f459f3"
 
 SR_PLACE = f"{SHELL_RULEBOOK_PATH}#place-and-files"
 SR_SCRIPT = f"{SHELL_RULEBOOK_PATH}#script"
@@ -108,7 +122,11 @@ SHELL_CODENAME_DIR_RE = re.compile(
     r"^shell/(?:_25_unstable/)?_(3[5-9]|[4-9]\d)_[a-z0-9_]+/(?:[^/]+/)*cases/[^/]+\.sh$"
 )
 SHELL_ISSUE_KEY_RE = re.compile(r"\b(?:CBRD|CUBRIDQA)-\d+\b")
-SHELL_COMMIT_SUBJECT_RE = re.compile(r"^(Add shell testcase for |Revise testcase for )")
+SHELL_COMMIT_SUBJECT_RE = COMMIT_SUBJECT_RE
+SHELL_ARCHIVE_EXTS = (".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".zip")
+SHELL_OTHER_TC_CASES_RE = re.compile(r"(?:\.\./)+([^/\s\"';|&]+(?:/[^/\s\"';|&]+)*)/cases(?:/|\b)")
+SHELL_GDB_INLINE_CALL_RE = re.compile(r"(?:-ex|--ex|--eval-command)\s*[\s=]?[\"']?\s*call\s+[A-Za-z_]")
+SHELL_GDB_HEREDOC_CALL_RE = re.compile(r"^\s*call\s+[A-Za-z_][A-Za-z0-9_]*\s*\(")
 SHELL_STRAY_ERR_RE = re.compile(r"(?:\.result|\.err)$")
 SHELL_CORE_RE = re.compile(r"^core(?:\.\d+)?$")
 SHELL_DESC_HEREDOC_RE = re.compile(r"^\s*:\s*<<")
@@ -818,6 +836,7 @@ def check_statements(report: Report, path: str, lines: list[LineInfo]) -> None:
         if code.strip() or (info.block_text and not info.in_block_at_end and info.raw.rstrip().endswith(";")):
             last_code = info
     check_control_words(report, path, lines)
+    check_session_variables(report, path, lines, in_proc)
     if last_code is not None and not last_code.raw.rstrip().endswith(";") and last_code.stripped not in CONTROL_LINES:
         report.error(path, last_code.number, R_STMT, "last-statement-semicolon",
                      "the last statement of the file does not end with `;`, so it never runs")
@@ -853,6 +872,71 @@ def check_control_words(report: Report, path: str, lines: list[LineInfo]) -> Non
         report.error(path, line, R_STMT, "control-words",
                      f"{match.group(0)!r} appears inside a statement, comment, or literal; "
                      "CTP runs that statement as a control line, with no output")
+
+
+def _flush_session_var_stmt(
+    stmt_parts: list[tuple[int, str]],
+    undropped: dict[str, tuple[str, int]],
+) -> None:
+    if not stmt_parts:
+        return
+    joined = "\n".join(text for _, text in stmt_parts)
+    if not joined.strip():
+        return
+    drop_match = DROP_VAR_STMT_RE.match(joined)
+    if drop_match:
+        tail = joined[drop_match.end():]
+        for name_match in VAR_NAME_RE.finditer(tail):
+            undropped.pop(name_match.group(1).lower(), None)
+        return
+
+    assigned: list[tuple[str, int]] = []
+    seen_in_stmt: set[tuple[str, int]] = set()
+    is_set_var = bool(SET_VAR_STMT_RE.match(joined)) and not bool(SET_NON_VAR_STMT_RE.match(joined))
+    for line_no, text in stmt_parts:
+        pattern = VAR_ASSIGN_RE if is_set_var else VAR_INLINE_ASSIGN_RE
+        for match in pattern.finditer(text):
+            key = (match.group(1), line_no)
+            if key not in seen_in_stmt:
+                seen_in_stmt.add(key)
+                assigned.append(key)
+
+    for into_match in VAR_INTO_RE.finditer(joined):
+        line_idx = joined[: into_match.start()].count("\n")
+        line_no = stmt_parts[line_idx][0]
+        for name_match in VAR_AT_NAME_RE.finditer(into_match.group(1)):
+            key = (name_match.group(1), line_no)
+            if key not in seen_in_stmt:
+                seen_in_stmt.add(key)
+                assigned.append(key)
+
+    for name, line_no in assigned:
+        undropped[name.lower()] = (name, line_no)
+
+
+def check_session_variables(report: Report, path: str, lines: list[LineInfo], in_proc: set[int]) -> None:
+    """Ensure every SQL session variable set outside stored procedures is dropped with `drop variable`."""
+    undropped: dict[str, tuple[str, int]] = {}
+    stmt_parts: list[tuple[int, str]] = []
+    for info in lines:
+        if info.number in in_proc or info.dash_comment or info.stripped.startswith("$"):
+            continue
+        code = info.code_text
+        if not code.strip():
+            continue
+        stmt_parts.append((info.number, code))
+        if ";" in code:
+            _flush_session_var_stmt(stmt_parts, undropped)
+            stmt_parts.clear()
+    _flush_session_var_stmt(stmt_parts, undropped)
+    for name, line_no in undropped.values():
+        report.error(
+            path,
+            line_no,
+            R_STMT,
+            "session-variable-undropped",
+            f"session variable @{name} is set and never dropped with `drop variable @{name};` in this file",
+        )
 
 
 def check_encoding(report: Report, path: str, data: bytes) -> str | None:
@@ -1101,7 +1185,35 @@ def check_shell_syntax(report: Report, path: str, text: str) -> None:
         report.error(path, 1, SR_SCRIPT, "shell-syntax", f"bash -n syntax error: {detail}")
 
 
-def check_shell_stray_file(report: Report, path: str) -> None:
+def _find_elf_in_archive(name: str, data: bytes) -> str | None:
+    """Return the first archived regular file whose content starts with ELF magic, or None."""
+    lower = name.lower()
+    if lower.endswith(".zip"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    with zf.open(info) as member:
+                        if member.read(4) == b"\x7fELF":
+                            return info.filename
+        except (zipfile.BadZipFile, RuntimeError, OSError):
+            return None
+    elif lower.endswith((".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")):
+        try:
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    extracted = tf.extractfile(member)
+                    if extracted is not None and extracted.read(4) == b"\x7fELF":
+                        return member.name
+        except (tarfile.TarError, EOFError, OSError):
+            return None
+    return None
+
+
+def check_shell_stray_file(report: Report, git: Git, head: str, path: str) -> None:
     name = PurePosixPath(path).name
     parts = PurePosixPath(path).parts
     if name.endswith(".answer_WIN"):
@@ -1113,6 +1225,17 @@ def check_shell_stray_file(report: Report, path: str) -> None:
     elif name.endswith(".log"):
         report.warn(path, 1, SR_PR, "shell-stray-artifact",
                     f"{path} looks like a run log (.log); keep run outputs out of commits")
+    blob = git.blob(head, path)
+    if blob is None:
+        return
+    if blob.startswith(b"\x7fELF"):
+        report.error(path, 1, SR_PLACE, "shell-elf-binary",
+                     f"{path} is a committed ELF binary; commit source code and build it when the TC runs instead of committing machine code")
+    elif name.lower().endswith(SHELL_ARCHIVE_EXTS):
+        member_name = _find_elf_in_archive(name, blob)
+        if member_name:
+            report.warn(path, 1, SR_PLACE, "shell-elf-in-archive",
+                        f"{path} contains ELF binary {member_name!r}; commit source instead unless it is an official CUBRID/driver release package")
 
 
 def check_shell_file(report: Report, git: Git, head: str, path: str, status: str) -> None:
@@ -1163,6 +1286,7 @@ def check_shell_file(report: Report, git: Git, head: str, path: str, status: str
                 report_desc(path, desc_block.start_line, SR_SCRIPT, "shell-description-no-issue",
                             "description block names no issue key CBRD-NNNNN or CUBRIDQA-NNNN")
 
+    code_by_line = {number: code for number, _, code in active_lines}
     for block in heredocs:
         if block.is_description:
             continue
@@ -1171,6 +1295,11 @@ def check_shell_file(report: Report, git: Git, head: str, path: str, status: str
             if "$" not in body_text and "`" not in body_text:
                 report.warn(path, block.start_line, SR_SCRIPT, "shell-heredoc-unquoted",
                             f"heredoc `<<{block.delim}` has no variable/command expansion; quote as `<<'{block.delim}'`")
+        if re.search(r"\bgdb\b", code_by_line.get(block.start_line, "")):
+            for body_line_no, body_line in block.body_lines:
+                if SHELL_GDB_HEREDOC_CALL_RE.match(body_line):
+                    report.warn(path, body_line_no, SR_ENV, "shell-gdb-call",
+                                "avoid calling target-process functions from gdb (fails in CI pod with 'Bad address'); prefer fault_injection_ids/fault_injection_test or break-only gdb")
 
     init_source_line = None
     init_test_line = None
@@ -1218,6 +1347,14 @@ def check_shell_file(report: Report, git: Git, head: str, path: str, status: str
         if SHELL_HARDCODED_PATH_RE.search(code):
             report.warn(path, number, SR_ENV, "shell-hardcoded-path",
                         "avoid hardcoded `/home/...` or `/opt/...` paths; use `$CUBRID`, `$init_path`, or relative paths")
+        for ref_match in SHELL_OTHER_TC_CASES_RE.finditer(code):
+            if PurePosixPath(ref_match.group(1)).name != tc_dir_name:
+                report.error(path, number, SR_ENV, "shell-other-tc-cases",
+                             "relative path references another TC's cases/ directory; CI shards delete other TCs' cases/ directories (put shared files in a common/ directory outside cases/)")
+                break
+        if re.search(r"\bgdb\b", code) and SHELL_GDB_INLINE_CALL_RE.search(code):
+            report.warn(path, number, SR_ENV, "shell-gdb-call",
+                        "avoid calling target-process functions from gdb (fails in CI pod with 'Bad address'); prefer fault_injection_ids/fault_injection_test or break-only gdb")
         if SHELL_PKILL_RE.search(code):
             report.error(path, number, SR_WAIT, "shell-pkill",
                          "stop only processes started by this TC (`cubrid` commands or `xkill_pid $pid`), never `pkill` or `kill ... pgrep`")
@@ -1287,7 +1424,6 @@ def check_commits(report: Report, git: Git, merge_base: str, head: str, suites: 
         is_shell = suite_dir == "shell/"
         pattern = SHELL_COMMIT_SUBJECT_RE if is_shell else COMMIT_SUBJECT_RE
         rule = SR_PR if is_shell else R_PR
-        expected_prefix = "Add shell testcase for" if is_shell else "Add sql testcase for"
         out = git.text("log", "--no-merges", "--format=%H%x1f%s", f"{merge_base}..{head}", "--", suite_dir)
         for line in out.splitlines():
             if not line.strip():
@@ -1300,7 +1436,7 @@ def check_commits(report: Report, git: Git, merge_base: str, head: str, suites: 
             commits.append({"sha": sha, "subject": subject, "ok": ok})
             if not ok:
                 report.warn(f"commit {sha[:10]}", 0, rule, "commit-subject",
-                            f"{subject[:90]!r} does not start with `{expected_prefix}` or `Revise testcase for`; "
+                            f"{subject[:90]!r} does not start with `Add|Stabilize|Revise|Extend|Refactor|Fix testcase for`; "
                             "use that form for the next commit (do not rewrite pushed history)")
     return commits
 
@@ -1379,7 +1515,7 @@ def run_check(args: argparse.Namespace) -> dict:
                 entry["checked"] = True
                 checked += 1
             elif status in ("A", "M"):
-                check_shell_stray_file(report, path)
+                check_shell_stray_file(report, git, head, path)
                 entry["skipped_reason"] = "supporting file or outside shell/**/cases"
             else:
                 entry["skipped_reason"] = "outside shell/**/cases or not added/modified"

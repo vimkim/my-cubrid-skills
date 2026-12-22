@@ -79,7 +79,7 @@ Otherwise in Path A, handle `data.message_blockers`, `testcase PR is a draft`, `
   gh api graphql -f query='query($id: ID!) { node(id: $id) { ... on PullRequestReviewThread { comments(last: 3) { nodes { author { login } body } } } } }' -f id="$THREAD_ID"
   ```
 
-  **Never manually resolve replied Greptile threads**: first run `resolve-greptile-comments` (it posts `@greptileai review this` so Greptile resolves its own threads). Ask the user to resolve every answered human thread and any Greptile thread still unresolved after the re-review on GitHub, then run the plan again. Only when the user explicitly asks in this session to resolve a named human thread or a post-re-review leftover Greptile thread for them, resolve that thread alone:
+  **Never manually resolve replied Greptile threads**: first run `resolve-greptile-comments` (it posts `@greptileai review this` so Greptile resolves its own threads). Ask the user to resolve every answered human thread and any Greptile thread still unresolved after the re-review on GitHub, then run the plan again. Resolve a thread only when the user names that human or leftover Greptile thread and asks to resolve it in this session. Never treat a blanket multi-task go-ahead (such as "다 진행해줘") as thread-resolution approval:
 
   ```bash
   gh api graphql -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }' -f id="$THREAD_ID"

@@ -41,7 +41,8 @@ On 2026-12-03, `vimkim` set this rule for every PR review thread (human reviewer
 
 - Agents reply to review threads and never resolve them; the user resolves threads personally. Agents never call the `resolveReviewThread` or `unresolveReviewThread` GraphQL mutations or resolve threads through any other tool.
 - For a replied Greptile thread, do **not** manually resolve it: after replying or pushing fixes, request a Greptile re-review by posting `@greptileai review this` on the PR, once per round, so Greptile resolves its own threads. `cubrid-pr-flow` posts this request itself during Option A; outside `cubrid-pr-flow`, use the `resolve-greptile-comments` skill. Greptile threads still unresolved after the re-review go to the user.
-- The only exception is a human thread or a Greptile thread still left unresolved after a Greptile re-review that `vimkim` explicitly approves resolving in the current session, thread by thread (the `/cubrid-pr-merge` review-thread step; never use this exception to skip `@greptileai review this` on replied Greptile threads). Approval from an earlier session or another context does not carry over.
+- The only exception requires `vimkim` to name each thread and approve resolving it in the current session. This applies to human threads or Greptile threads still open after a re-review, and never skips `@greptileai review this` on replied Greptile threads. Approval from an earlier session does not carry over.
+- **Blanket approvals never authorize thread resolution**: A general or multi-task go-ahead (such as "응 다 진행해줘", "다 해줘", or "proceed with all") never authorizes `resolveReviewThread` or `unresolveReviewThread`. Orchestrators coordinating multiple tasks must leave every review thread open so `vimkim` resolves them on GitHub.
 
 ## Default testcase PR reviewer
 

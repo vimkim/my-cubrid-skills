@@ -44,7 +44,9 @@ If execution is unavailable, retain the hypothesis and source argument as an unv
 
 ### Persist evidence and check provenance
 
-Save each decisive result to a file in your evidence directory: a command with its exit status, a backtrace, or an observed value. For example, run `gdb -batch ... 2>&1 | tee <evidence-dir>/bt.txt`. Cite that file path next to the claim in the report. A result that stays only on a terminal is not evidence. A subagent reviewer that cannot write a file puts the command, exit status, and raw output inline in its final text. The coordinator saves that text with the report.
+Save each decisive result to a file in your evidence directory: a command with its exit status, a backtrace, or an observed value. For example, run `timeout 120 gdb -nx -batch ... > <evidence-dir>/bt.txt 2>&1`. Cite that file path next to the claim in the report. A result that stays only on a terminal is not evidence. A subagent reviewer that cannot write a file puts the command, exit status, and raw output inline in its final text. The coordinator saves that text with the report.
+
+Guard every `gdb` or `csql -S` probe against hangs. Pass `gdb -nx` to skip `~/.gdbinit`, and add an explicit `timeout` and `NotificationTimeoutSeconds` guard. For `csql -S`, set `stored_procedure=no` or redirect output (`> /tmp/...`, `> <evidence-dir>/out.txt 2>&1`, or `tee` with `stored_procedure=no`) instead of piping stdout into `| head`. Without `stored_procedure=no`, `cub_pl` inherits stdout and hangs open pipes (CBRD-27443).
 
 Before you state that a file predates the task or that another actor made it, check the file. Compare its mtime with the task start and read its content. Cite that check. Failure example: a worker said that untracked `csql.access` and `csql.err` files predated the task. Their mtime and content showed that its own repro made them.
 

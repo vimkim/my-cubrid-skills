@@ -142,9 +142,13 @@ verified (using `cubrid-jira` if installed):
 If triggering or waiting on PR
 `gha-ci` is part of or follows publication, invoke `cubrid-ci-trigger` so TC
 baseline checks, `/run` concurrency guards, `cubrid-ci-watch` registration, and
-event-driven waiting apply instead of posting `/run` ad hoc. For a TC-only
-CI-carrier draft engine PR, wait for `TC Branch Sync` to create `tc/pr-<N>` and
-push the TC changes to `tc/pr-<N>` before invoking `cubrid-ci-trigger`. When the
+event-driven waiting apply instead of posting `/run` ad hoc. Before pushing to
+`tc/pr-<N>` on a new engine PR, do not wait only for `origin/tc/pr-<N>` ref
+creation. Wait for the `Create TC Branch` GitHub Actions job to complete, or
+confirm the bot `tc/pr-<N>` PR is open. Pushing early races `TC Branch Sync`'s
+init commit (`--force-with-lease` fails with stale info) and leaves no TC PR.
+For a TC-only CI-carrier draft engine PR, push the TC changes to `tc/pr-<N>`
+only after that, then invoke `cubrid-ci-trigger`. When the
 user explicitly requests automated PR orchestration or has established a
 standing instruction covering automated review and CI handling, invoke
 `cubrid-pr-flow start --pr "$pr_number" --ticket "$ticket" --json` instead

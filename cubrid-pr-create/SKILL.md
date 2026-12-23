@@ -16,9 +16,15 @@ an actual pull request on GitHub.
   Preparation ends with the files ready for human review, without `CUBRID` remote
   writes.
 - Publication requires the user's explicit confirmation after the draft is
-  available. One confirmation covers the exact listed `CUBRID` operations: source
-  push and GitHub PR writes. Skill invocation, saved context, or an approval flag in
-  a file does not establish permission.
+  available, **unless** a loaded personal profile (such as `cubrid-vimkim.md`)
+  grants standing authorization for Draft PR publication. One confirmation (or
+  standing authorization) covers the exact listed `CUBRID` operations: fork source
+  push, `--draft --assignee vimkim` PR creation or description update, and
+  forward-only `Confirmed -> Analysis` JIRA transition. Skill invocation alone,
+  saved context, or an approval flag in a file does not establish permission.
+  When standing authorization applies, proceed directly from validated preparation
+  and Tier 1 docs integration to publication without pausing, while still running
+  every material, link, and freshness check.
 - Docs commits follow [Document Git workflow](../cubrid-common/references/document-git-workflow.md),
   not this confirmation. Where the user's Git workflow already authorizes the docs
   repository (vimkim's Tier 1 covers `my-cubrid-docs`), integrate and push every
@@ -210,10 +216,12 @@ handoff, and the body stays at the same repo-relative path for review.
 
 Show clickable local links to the body, context, and any explanation; identify the
 source commit, target PR or branches, proposed title, and the exact publication
-operations. Explain that the user can edit the body file directly. Ask for review
-and explicit publication confirmation, then **end preparation here**. Keep the
-docs task worktree only while docs integration awaits confirmation. Read the
-publication reference only when continuing after confirmation.
+operations. Explain that the user can edit the body file directly. When a loaded
+personal profile grants standing Draft PR authorization, continue directly into
+[Publish reviewed material](references/publish.md); otherwise ask for review and
+explicit publication confirmation and **end preparation here**. Keep the docs task
+worktree only while docs integration awaits confirmation. Read the publication
+reference only when continuing after confirmation or under standing authorization.
 
 ## Writing Conventions
 

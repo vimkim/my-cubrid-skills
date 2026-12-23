@@ -14,8 +14,9 @@ rules below before classifying remote differences as outside changes.
    context against the selected docs checkout. Preserve existing draft filenames;
    do not reconstruct paths from a filename suffix. If several drafts match a
    ticket and the reviewed one is unclear, ask which one the user reviewed.
-2. Establish the user's confirmation, or a standing instruction under the contract
-   in `SKILL.md`, from the conversation. If it cannot be
+2. Establish the user's confirmation, or a standing instruction / loaded personal
+   profile standing authorization (such as `cubrid-vimkim.md`) under the contract
+   in `SKILL.md`, from the conversation or loaded policy. If neither can be
    established in a resumed session, present the saved material and operations for
    confirmation. If it already applies, continue without asking again.
 3. Reread the body and any explanation. A user's edits made before their confirmation

@@ -10,7 +10,7 @@ Read this reference before choosing the report path. Use its validation, integra
 
 ## Review and publication contract
 
-A writing request prepares a reviewed local commit in `ARTIFACT_WORKTREE`, then integrates and pushes per the Document Git workflow (Tier 1 authorizes `my-cubrid-jira` integration via `git-tier1-land`). Live JIRA creation or description update always requires explicit authorization in the conversation; skill invocation alone does not authorize JIRA writes.
+A writing request prepares a reviewed local commit in `ARTIFACT_WORKTREE`, then integrates and pushes per the Document Git workflow (Tier 1 authorizes `my-cubrid-jira` integration via `git-tier1-land`). Live JIRA creation or description update requires explicit authorization in the conversation **unless** a loaded personal profile (such as `cubrid-vimkim.md`) grants standing JIRA publication authorization (still enforcing `validate-issue-draft.py`, `cubrid-jira-dup`, `check-shared-links.py`, `my-cubrid-jira` push, required fields, AI authorship disclosure, and `Planned Version(s)` untouched); skill invocation alone does not authorize JIRA writes.
 
 Resolve all required JIRA fields (`Affects Version/s`, `Affects Later Versions`, `QA Scenario`, `Planned Version(s)` restriction, and active OOS subtask routing) from [Required and restricted JIRA fields](issue-classification.md#required-and-restricted-jira-fields-cbrd) and [Active OOS subtask routing](issue-classification.md#active-oos-subtask-routing-115-guava-vs-next-release).
 
@@ -42,7 +42,7 @@ cubrid-jira create \
 - Omit `--parent` unless `type` is `Sub-task`.
 - Include `--affects-version` (and `--affects-later-versions`) only when applicable under [Required and restricted JIRA fields](issue-classification.md#required-and-restricted-jira-fields-cbrd); omit `--field 'QA Scenario=...'` for non-`CBRD` projects.
 - Never pass `Planned Version(s)` (`customfield_210441`).
-- Run `--yes` live creation only with explicit user authorization. Once a key is assigned, rename/move the draft to `issues/CBRD-<number>-<slug>.md` in a follow-up commit when retained for updates.
+- Run `--yes` live creation with explicit user authorization or when a loaded personal profile grants standing JIRA creation authorization (still passing `validate-issue-draft.py`, `cubrid-jira-dup`, `check-shared-links.py`, and `my-cubrid-jira` integration first). Once a key is assigned, rename/move the draft to `issues/CBRD-<number>-<slug>.md` in a follow-up commit when retained for updates.
 
 ## Artifact identity
 

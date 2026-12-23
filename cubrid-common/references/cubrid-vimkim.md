@@ -15,7 +15,7 @@ On 2026-12-23, `vimkim` granted standing autonomous authorization across `CUBRID
 5. **Forward-only JIRA status transitions**: executing `cubrid-jira transition ... --yes` for forward lifecycle transitions (`Confirmed -> Analysis -> Develop -> Handover`) after verifying offered transitions, never moving backward, never auto-triaging `Open`, and never touching `Planned Version(s)`.
 6. **Legitimate CI triggers (`/run`)**: triggering `/run all`, `/run <suite>`, or `/run rerun <run-id>` without pausing when `cubrid-pr-tc-base-check`, `cubrid-tc-rules-check`, and active-run concurrency checks pass (new PR head, `stale base` refresh with zero conflicts, TC fixes under `cases/`/`answers/`, or dead/missing shard recovery), while still blocking pointless same-head flaky reruns when `cubrid-tc-health` reports `likely_new == 0` (`auto_rerun_max_per_head = 0`).
 
-Preserved hard-stops (never auto-executed by interactive agents): manual final engine PR merges (`gh pr merge` / `/cubrid-pr-merge`), manual merge or close of `tc/pr-*` PRs, re-requesting already-`APPROVED` reviewers, manual `resolveReviewThread`/`unresolveReviewThread`, bare `git push --force`, and modifying JIRA `Planned Version(s)` (`customfield_210441`).
+Preserved hard-stops (never auto-executed by interactive agents): manual final engine PR merges (`gh pr merge` / `/cubrid-pr-merge`), manual merge or close of `tc/pr-*` PRs, re-requesting already-`APPROVED` reviewers, manual `resolveReviewThread`/`unresolveReviewThread`, bare `git push --force`, and modifying JIRA `Planned Version(s)` (`customfield_210441`) during creation, triage, or unmerged work (the sole narrow exception is post-merge promotion to `guava` when a `huckleberry`-tagged/planned issue merges into `develop`, updating `Fix Version/s`, `Affects Version/s`, and `Planned Version(s)` via `cubrid-jira update --allow-planned-version --planned-version ...` or `pr-final-merge-handoff cleanup --jira-resolve-fixed`).
 
 ## CI monitoring
 
@@ -123,9 +123,11 @@ Before recommending work from an issue's assignee, recheck the live issue and an
 
 ## JIRA version field permissions
 
-`vimkim` does not have permission to set, modify, or clear `Planned Version(s)` (`customfield_210441`). Per company policy, only triage (`cubrid todo` or team lead `hornetmj`) may touch `Planned Version(s)`.
+`vimkim` does not have permission to set, modify, or clear `Planned Version(s)` (`customfield_210441`) during issue creation, triage, or unmerged work. Per company policy, only triage (`cubrid todo` or team lead `hornetmj`) may touch `Planned Version(s)` in those stages.
 
-During issue creation, updates, and transitions, set only `Affects Version/s` (`versions` via `--affects-version`, using `guava` for `11.5`/`develop`) and, for `CBRD` defects affecting a maintained major version (`10.2`, `11.0`, `11.2`, `11.3`, `11.4`) and all later maintained versions through `guava`, `Affects Later Versions` (`customfield_214134` via `--affects-later-versions`), plus `Fix Version/s` (`fixVersions` via `--fix-version`) when resolving via `Check in fix`. (`APIS` and `TOOLS` do not use `Affects Later Versions` and are exempt from the `Affects Version/s` requirement.)
+- **Narrow post-merge exception (`huckleberry` → `guava` on `develop`):** When an issue with `huckleberry` in `Planned Version(s)`, `Affects Version/s`, or `Fix Version/s` merges into `develop` (`guava`), update **all three** JIRA version fields (`Fix Version/s`, `Affects Version/s`, and `Planned Version(s)`) from `huckleberry` to `guava` — preserving any earlier `Affects Version/s` (`10.2, 11.0, 11.2, 11.3, 11.4`) if present, or setting `["guava"]` if `Affects Version/s` is empty (deduplicated) — using `cubrid-jira update KEY --allow-planned-version --planned-version ...` (executed automatically by `pr-final-merge-handoff cleanup --jira-resolve-fixed` when `base == develop`).
+
+During issue creation, ordinary updates, and transitions, set only `Affects Version/s` (`versions` via `--affects-version`, using `guava` for `11.5`/`develop`) and, for `CBRD` defects affecting a maintained major version (`10.2`, `11.0`, `11.2`, `11.3`, `11.4`) and all later maintained versions through `guava`, `Affects Later Versions` (`customfield_214134` via `--affects-later-versions`), plus `Fix Version/s` (`fixVersions` via `--fix-version`) when resolving via `Check in fix`. (`APIS` and `TOOLS` do not use `Affects Later Versions` and are exempt from the `Affects Version/s` requirement.)
 
 ### `Planned Version` comments and AI-authored comment disclosure
 

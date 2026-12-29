@@ -1,100 +1,108 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.svg">
-    <img alt="my-cubrid-skills end-to-end CUBRID agent workflow" src="assets/readme/hero-light.svg" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/hero-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/hero-light.svg">
+    <img src="./assets/readme/hero-light.svg" width="100%" alt="my-cubrid-skills: 18 Claude Code and Codex skills for CUBRID engine development">
   </picture>
 </p>
 
-<h1 align="center">my-cubrid-skills</h1>
+<p align="center"><strong>English</strong> · <a href="./README.ko.md">한국어</a></p>
+
+`my-cubrid-skills` packages 18 Claude Code and Codex skills for CUBRID database engine development, covering JIRA triage reports, preset builds, native `cubrid-testkit` verification, two-step draft PRs, CI root-cause analysis, and user-invoked merges. It also ships a vendored `tools/sync_skills.py` engine that stages installations through `skills@1.7.0` and protects edited or foreign-owned skills.
+
+## How it works
 
 <p align="center">
-  <strong>End-to-end Claude Code &amp; Codex skill pipeline for CUBRID database engine development.</strong><br>
-  Ticket-first worktrees, native testkit verification, human-gated PRs, CI root-cause analysis, and ownership-aware sync.
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/how-it-works-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/how-it-works-light.svg">
+    <img src="./assets/readme/how-it-works-light.svg" width="100%" alt="my-cubrid-skills workflow from JIRA triage through build and testkit, 2-step draft PR, review and CI, and manual merge, backed by cubrid-common and just sync">
+  </picture>
 </p>
 
-<p align="center">
-  <a href="#why-this-exists--end-to-end-workflow">Workflow</a> ·
-  <a href="#skills-by-workflow-stage">Skills (18)</a> ·
-  <a href="#ci-and-test-skill-layout">CI &amp; Test Layout</a> ·
-  <a href="#installation--sync">Installation &amp; Sync</a> ·
-  <a href="#usage">Usage</a> ·
-  <a href="#prerequisites">Prerequisites</a> ·
-  <a href="#general-purpose-skill-migration">Migration</a>
-</p>
+The skills split read-only diagnostics from external writes: `cubrid-jira-issue-write`, `cubrid-build`, and the three native `cubrid-test-*-run` runners gather verified artifact verdicts, while `cubrid-pr-create` saves Korean drafts in `my-cubrid-docs` for review before opening or updating GitHub PRs. `cubrid-code-review`, `cubrid-ci-trigger`, and `cubrid-ci-analyze` operate independently on exact commits, and `cubrid-pr-merge` runs only when the user invokes it. `cubrid-common` supplies shared policy and preflight scripts, and `just sync` runs `tools/sync_skills.py` to stage, verify, promote, and recoverably prune skills under `~/.agents/skills` and `~/.claude/skills`.
 
----
+## Quickstart
 
-## Why this exists & end-to-end workflow
+Install directly from GitHub with the [`skills`](https://github.com/vercel-labs/skills) CLI, or clone locally to manage both Claude Code and Codex via `just`:
 
-Engine work on CUBRID spans JIRA triage, multi-submodule worktrees, preset CMake/Ninja builds, three separate native `cubrid-testkit` runners, dual engine + testcase PRs, GitHub Actions diagnostics, and squash merges. Ad-hoc prompts drift across sessions and mix read-only investigation with irreversible mutations.
+```sh
+npx skills add vimkim/my-cubrid-skills -y -g
 
-`my-cubrid-skills` packages those workflows as composable, contract-driven `SKILL.md` modules built around three engineering boundaries:
+git clone https://github.com/vimkim/my-cubrid-skills.git ~/gh/my-cubrid-skills
+cd ~/gh/my-cubrid-skills && just sync   # or run `just --choose`
+```
 
-- **Explicit human gates on external writes**: PR creation ([`cubrid-pr-create`](cubrid-pr-create/SKILL.md)) persists a draft body for review before opening or updating GitHub PRs; final merges ([`cubrid-pr-merge`](cubrid-pr-merge/SKILL.md)) are strictly user-invoked and execute immediately once all checks and linted squash commit messages pass.
-- **Read-only diagnostics decoupled from side effects**: Snapshot CI analysis ([`cubrid-ci-analyze`](cubrid-ci-analyze/SKILL.md)) never triggers workflows, while workflow dispatch ([`cubrid-ci-trigger`](cubrid-ci-trigger/SKILL.md)) enforces duplicate/rerun guards independently.
-- **Isolated verification & atomic sync**: Local tests run through native `cubrid-testkit` with ordered artifact verdicts rather than guessed exit codes, and skill installation uses isolated staging with ownership tracking and recoverable pruning.
+Preview additions, conflicts, and removals without changing installed files using `just sync-dry-run`.
 
-### End-to-end stage flow
+## Skills catalog
 
-1. **JIRA & Triage**: Inspect tickets (`cubrid-jira` in `vimkim/cubrid-jira`), cross-reference linked PRs (`cubrid-xref` in `vimkim/cubrid-xref`), screen duplicates (`cubrid-jira-dup` in `vimkim/cubrid-jira-duplicate`), and author Korean triage reports ([`cubrid-jira-issue-write`](cubrid-jira-issue-write/SKILL.md)).
-2. **Worktree & Herdr Space**: Spin up or clean up ticket-first worktrees with `cubrid-cci`/`cubrid-jdbc` submodules and Herdr Spaces/Tabs (`cubrid-worktree` in `vimkim/cubrid-worktree`).
-3. **Build & Focused Testkit**: Configure preset builds and run `ctest` ([`cubrid-build`](cubrid-build/SKILL.md)), then verify focused SQL, medium, or shell cases ([`cubrid-test-sql-run`](cubrid-test-sql-run/SKILL.md), [`cubrid-test-medium-run`](cubrid-test-medium-run/SKILL.md), [`cubrid-test-shell-run`](cubrid-test-shell-run/SKILL.md)).
-4. **2-Step Draft PR**: Persist the Korean PR body and resume metadata in `my-cubrid-docs`, review or edit, and publish only after confirmation ([`cubrid-pr-create`](cubrid-pr-create/SKILL.md)).
-5. **Review & CI Analyze**: Run budgeted specialist code reviews ([`cubrid-code-review`](cubrid-code-review/SKILL.md)), trigger or rerun `gha-ci` safely ([`cubrid-ci-trigger`](cubrid-ci-trigger/SKILL.md)), and attribute exact-commit failures ([`cubrid-ci-analyze`](cubrid-ci-analyze/SKILL.md)).
-6. **User-Invoked Merge**: Check readiness (`Check TC PRs` + required CI + engine & changed TC PR reviews), write and lint the engine squash commit message, immediately merge the engine PR (while `tc-pin` squash-merges changed `tc/pr-<N>` PRs and `tc-branch-finalize` closes empty ones asynchronously) or post the `@mhoh3963` force-merge request when `ready: true`, and automatically run post-merge cleanup: classify and record bot/`tc-pin` follow-up items first, then JIRA `Resolved` transition, `work-tracker` completion, and worktree removal ([`cubrid-pr-merge`](cubrid-pr-merge/SKILL.md)).
+All 18 skills live at top-level `<name>/SKILL.md` directories.
 
----
-
-## Skills by workflow stage
-
-### 1. JIRA & Issue Authoring
+### 1. JIRA and issue authoring
 
 | Skill | Purpose |
-|-------|---------|
+| --- | --- |
 | [`cubrid-jira-issue-write`](cubrid-jira-issue-write/SKILL.md) | Write or revise structured Korean JIRA issue reports for triage |
 
-### 2. Build, Test & Optimization
+### 2. Build, test, and optimization
 
 | Skill | Purpose |
-|-------|---------|
+| --- | --- |
 | [`cubrid-build`](cubrid-build/SKILL.md) | Prepare, configure, build, install, and run configured `ctest` suites via preset-aware `just` targets |
-| [`cubrid-test-sql-run`](cubrid-test-sql-run/SKILL.md) | Run focused SQL cases or narrow SQL subtrees with native `cubrid-testkit` and prove artifact verdicts |
+| [`cubrid-test-sql-run`](cubrid-test-sql-run/SKILL.md) | Run focused SQL cases or narrow SQL subtrees with native `cubrid-testkit` and verify artifact verdicts |
 | [`cubrid-test-medium-run`](cubrid-test-medium-run/SKILL.md) | Run complete medium testcase directories serially with native `cubrid-testkit` and verify ordered artifact verdicts |
 | [`cubrid-test-shell-run`](cubrid-test-shell-run/SKILL.md) | Run focused shell cases with contained native `cubrid-testkit` and verify artifact verdicts |
-| [`create-testcases`](create-testcases/SKILL.md) | Create CUBRID test cases (unit/SQL/shell) for new features or bug fixes |
+| [`create-testcases`](create-testcases/SKILL.md) | Create CUBRID test cases (unit, SQL, or shell) for new features or bug fixes |
 | [`cubrid-performance`](cubrid-performance/SKILL.md) | Diagnose and optimize CUBRID workloads, engine code, and utilities on Linux with optional baseline comparisons |
 
-### 3. Pull Requests, Review, CI & Merge
+### 3. Pull requests, review, CI, and merge
 
 | Skill | Purpose |
-|-------|---------|
-| [`cubrid-pr-create`](cubrid-pr-create/SKILL.md) | Save Korean PR drafts in `my-cubrid-docs` for human review, then create draft PRs or update existing descriptions after confirmation |
-| [`cubrid-code-review`](cubrid-code-review/SKILL.md) | Review pinned PRs or diffs with budgeted specialists across C/C++, concurrency, storage I/O, recovery, and HA, with evidence-backed reports and handoffs |
-| [`cubrid-ci-trigger`](cubrid-ci-trigger/SKILL.md) | Trigger, rerun, or wait on GitHub Actions `gha-ci` for supported CUBRID PRs with duplicate-cancellation prevention |
+| --- | --- |
+| [`cubrid-pr-create`](cubrid-pr-create/SKILL.md) | Save Korean PR drafts in `my-cubrid-docs` for review, then create draft PRs or update existing descriptions after confirmation |
+| [`cubrid-code-review`](cubrid-code-review/SKILL.md) | Review pinned PRs or diffs with budgeted specialists across C/C++, concurrency, storage I/O, recovery, and HA |
+| [`cubrid-ci-trigger`](cubrid-ci-trigger/SKILL.md) | Trigger, rerun, or wait on GitHub Actions `gha-ci` for supported CUBRID PRs with duplicate-cancellation guards |
 | [`cubrid-ci-analyze`](cubrid-ci-analyze/SKILL.md) | Collect exact-commit GitHub Actions evidence with `cubrid-ci`, add testcase-history context, and write failure-analysis reports |
-| [`cubrid-pr-merge`](cubrid-pr-merge/SKILL.md) | User-invoked: check readiness, lint squash commit messages, immediately merge TC/engine PRs (or request force merge), and auto-clean after a follow-up gate (JIRA `Resolved`, `work-tracker`, worktrees) |
+| [`cubrid-pr-merge`](cubrid-pr-merge/SKILL.md) | User-invoked: check readiness, lint squash commit messages, merge TC and engine PRs (or request `@mhoh3963` force merge when `ready: true`), and run post-merge cleanup |
+| [`cubrid-pr-merges`](cubrid-pr-merges/SKILL.md) | Coordinate batch PR merges and readiness checks |
 
-### 4. Reference & Operations
+### 4. Reference and operations
 
 | Skill | Purpose |
-|-------|---------|
+| --- | --- |
 | [`cubrid-manual-search`](cubrid-manual-search/SKILL.md) | Answer CUBRID questions from the local English/Korean RST manual with file-and-line citations |
-| [`cubrid-disk-cleanup`](cubrid-disk-cleanup/SKILL.md) | Audit Linux CUBRID home disk usage, enforce live-process/worktree safety checks, and clean approved artifacts by tier |
+| [`cubrid-disk-cleanup`](cubrid-disk-cleanup/SKILL.md) | Audit Linux CUBRID home disk usage, check live processes and worktrees, and clean approved artifacts by tier |
 | [`daily-schedule`](daily-schedule/SKILL.md) | Maintain daily and weekly work plans using `my-cubrid-schedule`, the external `track-work` ledger, and live GitHub/CI state |
-| [`my-cubrid-skills-create`](my-cubrid-skills-create/SKILL.md) | Scaffold and register new skills in the `my-cubrid-skills` collection |
+| [`my-cubrid-skills-create`](my-cubrid-skills-create/SKILL.md) | Scaffold and register new skills in `my-cubrid-skills` |
 
-### 5. Internal Shared Foundation
+### 5. Internal shared foundation
 
 | Skill | Purpose |
-|-------|---------|
-| [`cubrid-common`](cubrid-common/SKILL.md) | Shared workflow policy, user context, native testkit preflight/configuration/verdict logic, CI evidence identity, and helper scripts used internally by other CUBRID skills |
+| --- | --- |
+| [`cubrid-common`](cubrid-common/SKILL.md) | Shared workflow policy, user context, native testkit preflight and verdict logic, CI evidence identity, and helper scripts |
 
-### CLI-bundled skills (migrated)
+### CI and test skill layout
 
-Standalone CLI and specification skills now live in and install alongside their owning repositories (`just install` / `just sync`):
+Snapshot analysis and workflow triggering stay separate; SQL, medium, and shell runners keep distinct selection and verdict contracts while sharing preflight logic in [`cubrid-common`](cubrid-common/SKILL.md).
+
+| Responsibility | Skill |
+| --- | --- |
+| Read-only runtime snapshot and root-cause report | [`cubrid-ci-analyze`](cubrid-ci-analyze/SKILL.md) |
+| Authorized one-shot CI trigger and duplicate prevention | [`cubrid-ci-trigger`](cubrid-ci-trigger/SKILL.md) |
+| Focused local shell execution | [`cubrid-test-shell-run`](cubrid-test-shell-run/SKILL.md) |
+| Focused local SQL execution | [`cubrid-test-sql-run`](cubrid-test-sql-run/SKILL.md) |
+| Focused local medium execution | [`cubrid-test-medium-run`](cubrid-test-medium-run/SKILL.md) |
+| Build, install, and configured `ctest` suite | [`cubrid-build`](cubrid-build/SKILL.md) |
+| New behavioral testcases | [`create-testcases`](create-testcases/SKILL.md) |
+| Shared preflight, CI identity, and common helpers | [`cubrid-common`](cubrid-common/SKILL.md) |
+
+### Migrated CLI-bundled and general-purpose skills
+
+Standalone CLI and specification skills install alongside their owning repositories:
 
 | Skill | Owning repository | Local checkout / Install |
-|---|---|---|
+| --- | --- | --- |
 | `cubrid-jira`, `cubrid-jira-kanban-sync` | [`vimkim/cubrid-jira`](https://github.com/vimkim/cubrid-jira) | `~/gh/cubrid-jira` (`just install`) |
 | `cubrid-jira-dup` | [`vimkim/cubrid-jira-duplicate`](https://github.com/vimkim/cubrid-jira-duplicate) | `~/gh/cubrid-jira-duplicate` (`just install`) |
 | `cubrid-xref` | [`vimkim/cubrid-xref`](https://github.com/vimkim/cubrid-xref) | `~/gh/cubrid-xref` (`just install`) |
@@ -105,94 +113,11 @@ Standalone CLI and specification skills now live in and install alongside their 
 
 See also `cubrid-ci` in [`vimkim/cubrid-ci`](https://github.com/vimkim/cubrid-ci) (`just install`).
 
-### General-purpose skill migration
+General-purpose skills `gh-pr-comments-all`, `resolve-greptile-comments`, `markdown-write`, and `track-work` moved to [`vimkim/my-skills`](https://github.com/vimkim/my-skills) (`question-socratically` moved there too and is now disabled). `daily-schedule` and `my-cubrid-skills-create` remain here. See [docs/general-skills-migration.md](docs/general-skills-migration.md).
 
-The general-purpose skills `gh-pr-comments-all`, `resolve-greptile-comments`, `markdown-write`, and `track-work` moved to [vimkim/my-skills](https://github.com/vimkim/my-skills). Maintain and install them from that collection. `question-socratically` moved there too and is now disabled. `daily-schedule` and `my-cubrid-skills-create` remain here; `daily-schedule` uses the external `track-work` skill. See [docs/general-skills-migration.md](docs/general-skills-migration.md).
+## Usage and configuration
 
----
-
-## CI and test skill layout
-
-| Responsibility | Skill |
-|---|---|
-| Read-only runtime snapshot and root-cause report | [`cubrid-ci-analyze`](cubrid-ci-analyze/SKILL.md) |
-| Authorized one-shot CI trigger and duplicate prevention | [`cubrid-ci-trigger`](cubrid-ci-trigger/SKILL.md) |
-| Focused local shell execution | [`cubrid-test-shell-run`](cubrid-test-shell-run/SKILL.md) |
-| Focused local SQL execution | [`cubrid-test-sql-run`](cubrid-test-sql-run/SKILL.md) |
-| Focused local medium execution | [`cubrid-test-medium-run`](cubrid-test-medium-run/SKILL.md) |
-| Build/install and configured `ctest` suite | [`cubrid-build`](cubrid-build/SKILL.md) |
-| New behavioral testcases | [`create-testcases`](create-testcases/SKILL.md) |
-| Shared native testkit preflight/configuration/verdict, CI evidence identity, and common helpers | [`cubrid-common`](cubrid-common/SKILL.md) |
-
-Snapshot analysis and triggering are independent capabilities; SQL, medium, and shell retain distinct selection and result contracts. Shared native-testkit preparation and CI evidence identity live under [`cubrid-common`](cubrid-common/SKILL.md), not a user-facing coordinator. Runner names stay independent of the current runner implementation.
-
----
-
-## Installation & sync
-
-### Quick install (`npx skills`)
-
-Uses the [`skills`](https://github.com/vercel-labs/skills) CLI to install globally to `~/.claude/skills/` (and configured agents):
-
-```bash
-npx skills add vimkim/my-cubrid-skills -y -g
-```
-
-### Local clone & `just` workflow
-
-Clone locally and manage both Claude Code and Codex installations through [`justfile`](justfile):
-
-```bash
-git clone https://github.com/vimkim/my-cubrid-skills.git ~/gh/my-cubrid-skills
-cd ~/gh/my-cubrid-skills
-just sync
-```
-
-**Managing:**
-
-```bash
-just sync                # Verify current skills, then recoverably prune obsolete owned skills
-just sync-dry-run        # Preview additions, conflicts and removals
-just list                # List installed skills
-just remove cubrid-build # Remove a specific skill
-```
-
-### Sync engine, requirements & ownership
-
-Run `just sync` after source updates. It never pulls Git. **Python 3.12+**, **Git**, **just**, **Node 22.20+**, and **npm/npx** are required. The Python standard-library engine invokes `skills@1.7.0` in an isolated staging home, verifies both agent installations, and promotes changes before pruning. Source layout remains top-level `<name>/SKILL.md`.
-
-Ownership lives in `~/.local/state/skill-collections/state.json` and applicable installer metadata. Git history alone never authorizes deletion. Edited or manually managed installations and third-party ownership are preserved; conflicts return `2` while independent eligible installs may proceed. Current conflicts suppress collection pruning. Installer, scan, and verification failures return `1`; missing peer evidence skips pruning and returns `2`. Local legacy copies without ownership evidence require review and backup before explicit replacement.
-
-### Cross-collection migrations (`collection-sync.json`)
-
-[`collection-sync.json`](collection-sync.json) lists both personal collections and the five approved old-to-new transfers. Default paths expect sibling checkouts; for worktrees or another layout pass `just sync --config /absolute/path/config.json` with correct collection paths. Missing peers never imply deletion. Destination-supplied or destination-owned skills remain protected whichever collection synchronizes first. The destination verifies installation and ownership transfer before original source files are removed.
-
-### Recoverable pruning & restore
-
-Removed unchanged owned skills are backed up under `$XDG_STATE_HOME/skill-collections/recovery/removed-*` (default `~/.local/state`). Sync prints the verified recovery location. Restore content, agent links, ownership, and installer metadata without overwriting existing skills:
-
-```sh
-just sync-dry-run --restore /absolute/path/to/recovery/removed-XXXX
-just sync --restore /absolute/path/to/recovery/removed-XXXX
-```
-
-Restore the source directory too before the next normal sync. Explicit `just remove` remains a direct installer action without recovery. Sync does not manage third-party updates.
-
-### Vendored sync engine verification
-
-[`tools/sync_skills.py`](tools/sync_skills.py) is a standalone vendored copy of `vimkim/my-skills/scripts/sync_skills.py`; maintain both copies together. The authoritative engine, public-command tests, and full conflict/recovery documentation are in `my-skills`. Validate byte equality, the old wrapper, and restoration in isolation using:
-
-```bash
-python3 ../my-skills/tests/check_vendored_sync.py .
-```
-
-Run from this checkout; no live synchronization is part of that check.
-
----
-
-## Usage
-
-Once installed, invoke skills as slash commands in Claude Code:
+Invoke installed skills as slash commands in Claude Code (they also trigger automatically from context):
 
 ```text
 /cubrid-pr-create CBRD-26583
@@ -202,29 +127,51 @@ Once installed, invoke skills as slash commands in Claude Code:
 /create-testcases CBRD-26609
 ```
 
-Skills also trigger automatically based on context.
+`cubrid-pr-create` saves the Korean PR body and resume metadata in `my-cubrid-docs` first. After you confirm the listed publication steps, it opens a draft PR or updates the existing description from that saved body.
 
-`cubrid-pr-create` first saves the PR body and resume context in `my-cubrid-docs` for you to read or edit. After you confirm the listed publication steps, it creates a draft PR or updates the existing PR description from that saved body. A detailed explanation is optional.
+### Managing and syncing installations
 
----
+```sh
+just sync                # verify current skills, then recoverably prune obsolete owned skills
+just sync-dry-run        # preview additions, conflicts, and removals without mutation
+just list                # list installed skills for claude-code and codex
+just remove cubrid-build # remove a specific skill directly (no recovery backup)
+```
 
-## Prerequisites
+`just sync` never pulls Git. It requires **Python 3.12+**, **Git**, **just**, **Node 22.20+**, and **npm/npx**. The Python standard-library engine invokes `skills@1.7.0` in an isolated staging home, verifies both agent stores, and promotes changes before pruning.
 
-Some skills require external CLI tools or runtimes:
+- **Ownership state**: Stored in `~/.local/state/skill-collections/state.json` and installer metadata. Edited, manual, or third-party skills are preserved; conflicts return exit `2` and suppress pruning. Installer, scan, and verification errors return `1`. Missing peer evidence skips pruning and returns `2`.
+- **Cross-collection migrations**: [`collection-sync.json`](collection-sync.json) lists sibling checkouts (`../my-skills`) and approved transfers. Pass `just sync --config /absolute/path/config.json` when using worktrees or custom paths.
+- **Recoverable pruning**: Removed unchanged owned skills are backed up under `$XDG_STATE_HOME/skill-collections/recovery/removed-*` (default `~/.local/state`). Restore without overwriting existing skills:
+
+```sh
+just sync-dry-run --restore /absolute/path/to/recovery/removed-XXXX
+just sync --restore /absolute/path/to/recovery/removed-XXXX
+```
+
+Restore the source directory before the next normal sync as well.
+
+### Prerequisites
 
 | Tool | Required by | Install |
-|------|------------|---------|
-| `cubrid-worktree` | `cubrid-disk-cleanup` | `just install` in `~/gh/cubrid-worktree` (also installs `cubrid-worktree` skill) |
-| `cubrid-jira` | `cubrid-jira-issue-write`, `cubrid-pr-merge` | `just install` in `~/gh/cubrid-jira` (also installs `cubrid-jira` skills) |
-| `cubrid-jira-dup` | `cubrid-jira-issue-write` | `just install` in `~/gh/cubrid-jira-duplicate` (also installs `cubrid-jira-dup` skill) |
+| --- | --- | --- |
+| `cubrid-worktree` | `cubrid-disk-cleanup` | `just install` in `~/gh/cubrid-worktree` |
+| `cubrid-jira` | `cubrid-jira-issue-write`, `cubrid-pr-merge` | `just install` in `~/gh/cubrid-jira` |
+| `cubrid-jira-dup` | `cubrid-jira-issue-write` | `just install` in `~/gh/cubrid-jira-duplicate` |
 | `gh` | `cubrid-ci-trigger`, `cubrid-ci-analyze`, `cubrid-pr-create` | [cli.github.com](https://cli.github.com/) |
-| `cubrid-ci` | `cubrid-ci-analyze` | `just install` in `~/gh/cubrid-ci` (also installs `cubrid-ci` skill) |
-| `testkit` | `cubrid-test-sql-run`, `cubrid-test-medium-run`, `cubrid-test-shell-run` | Manually install the intended `cubrid-testkit` revision with `go install` |
-| JDK 8 + CTP assets | `cubrid-test-sql-run`, `cubrid-test-medium-run` | Use the selected worktree environment's configured installations |
+| `cubrid-ci` | `cubrid-ci-analyze` | `just install` in `~/gh/cubrid-ci` |
+| `testkit` | `cubrid-test-sql-run`, `cubrid-test-medium-run`, `cubrid-test-shell-run` | `go install` the intended `cubrid-testkit` revision |
+| JDK 8 + CTP assets | `cubrid-test-sql-run`, `cubrid-test-medium-run` | Use the selected worktree environment |
 | `work-tracker` | `daily-schedule` (uses external `track-work`) | `just install` in `~/gh/work-tracker` |
 
----
+## Development and license
 
-## License
+[`tools/sync_skills.py`](tools/sync_skills.py) is a standalone vendored copy of `vimkim/my-skills/scripts/sync_skills.py`; keep both copies aligned. Check byte equality, the wrapper script, and restoration in isolation from this checkout:
 
-MIT
+```sh
+python3 ../my-skills/tests/check_vendored_sync.py .
+```
+
+The README diagram source lives at `assets/readme/source/how-it-works.json`. Regenerate `assets/readme/how-it-works-{light,dark}.svg` with Archify `finalize workflow` (`--repo-root . --quality showcase`) and `export-svg.mjs` after changing the source or core stages.
+
+No top-level `LICENSE` file is currently present in this repository (third-party `pstack` license text is kept in [`cubrid-code-review/references/pstack-license.txt`](cubrid-code-review/references/pstack-license.txt)).

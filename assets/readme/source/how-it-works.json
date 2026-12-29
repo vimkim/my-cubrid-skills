@@ -1,0 +1,161 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "How my-cubrid-skills works",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "how-it-works.html",
+    "repository": {
+      "url": "https://github.com/vimkim/my-cubrid-skills.git",
+      "provider": "github",
+      "revision": "ef5cd8b20eb7402c949fcae597d822620688a2e9"
+    },
+    "legend": {
+      "entries": {
+        "external": { "label": "Triage input" },
+        "backend": { "label": "Skill / engine" },
+        "security": { "label": "Human gate" },
+        "database": { "label": "Core / store" }
+      }
+    }
+  },
+  "lanes": [
+    { "id": "pipeline", "label": "CUBRID Engine Workflow" },
+    { "id": "core", "label": "Shared Foundation & Sync" }
+  ],
+  "phases": [
+    { "id": "dev", "label": "1. Triage & Verify", "fromCol": 0, "toCol": 1 },
+    { "id": "pr_ci", "label": "2. Draft, Review & CI", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "merge", "label": "3. Merge & Store", "fromCol": 4, "toCol": 4, "variant": "dashed" }
+  ],
+  "mainPath": [
+    "jira",
+    "build_test",
+    "pr_create",
+    "ci_review",
+    "pr_merge"
+  ],
+  "nodes": [
+    {
+      "id": "jira",
+      "lane": "pipeline",
+      "col": 0,
+      "type": "external",
+      "label": "JIRA & Triage",
+      "sublabel": "cubrid-jira-issue-write",
+      "sources": [
+        { "path": "cubrid-jira-issue-write/SKILL.md", "line": 1, "end_line": 60 }
+      ]
+    },
+    {
+      "id": "build_test",
+      "lane": "pipeline",
+      "col": 1,
+      "type": "backend",
+      "label": "Build & Testkit",
+      "sublabel": "build + sql/medium/shell",
+      "sources": [
+        { "path": "cubrid-build/SKILL.md", "line": 1, "end_line": 60 },
+        { "path": "cubrid-test-sql-run/SKILL.md", "line": 1, "end_line": 34 }
+      ]
+    },
+    {
+      "id": "pr_create",
+      "lane": "pipeline",
+      "col": 2,
+      "type": "security",
+      "label": "2-Step Draft PR",
+      "sublabel": "cubrid-pr-create",
+      "sources": [
+        { "path": "cubrid-pr-create/SKILL.md", "line": 1, "end_line": 80 }
+      ]
+    },
+    {
+      "id": "ci_review",
+      "lane": "pipeline",
+      "col": 3,
+      "type": "backend",
+      "label": "Review & CI",
+      "sublabel": "review / trigger / analyze",
+      "sources": [
+        { "path": "cubrid-code-review/SKILL.md", "line": 1, "end_line": 60 },
+        { "path": "cubrid-ci-analyze/SKILL.md", "line": 1, "end_line": 60 }
+      ]
+    },
+    {
+      "id": "pr_merge",
+      "lane": "pipeline",
+      "col": 4,
+      "type": "security",
+      "label": "Manual Merge",
+      "sublabel": "cubrid-pr-merge",
+      "sources": [
+        { "path": "cubrid-pr-merge/SKILL.md", "line": 1, "end_line": 80 }
+      ]
+    },
+    {
+      "id": "common",
+      "lane": "core",
+      "col": 1,
+      "type": "database",
+      "label": "cubrid-common",
+      "sublabel": "testkit, CI & PR helpers",
+      "sources": [
+        { "path": "cubrid-common/SKILL.md", "line": 1, "end_line": 69 },
+        { "path": "cubrid-common/scripts/testkit-focused.py", "line": 1, "end_line": 40 }
+      ]
+    },
+    {
+      "id": "sync_engine",
+      "lane": "core",
+      "col": 3,
+      "type": "backend",
+      "label": "just sync",
+      "sublabel": "tools/sync_skills.py",
+      "sources": [
+        { "path": "justfile", "line": 1, "end_line": 17 },
+        { "path": "tools/sync_skills.py", "line": 478, "end_line": 534 }
+      ]
+    },
+    {
+      "id": "agent_store",
+      "lane": "core",
+      "col": 4,
+      "type": "database",
+      "label": "Agent Stores",
+      "sublabel": "~/.agents + ~/.claude",
+      "sources": [
+        { "path": "tools/sync_skills.py", "line": 118, "end_line": 126 },
+        { "path": "collection-sync.json", "line": 1, "end_line": 36 }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "jira-build", "from": "jira", "to": "build_test", "label": "ticket context", "variant": "emphasis" },
+    { "id": "build-pr", "from": "build_test", "to": "pr_create", "label": "artifact verdicts", "variant": "emphasis" },
+    { "id": "pr-ci", "from": "pr_create", "to": "ci_review", "label": "confirmed draft", "variant": "emphasis" },
+    { "id": "ci-merge", "from": "ci_review", "to": "pr_merge", "label": "ready + CI pass", "variant": "emphasis" },
+    { "id": "common-build", "from": "common", "to": "build_test", "label": "preflight", "variant": "dashed" },
+    { "id": "common-ci", "from": "common", "to": "ci_review", "label": "CI identity", "variant": "dashed" },
+    { "id": "sync-store", "from": "sync_engine", "to": "agent_store", "label": "stage + promote", "variant": "emphasis" }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Human Gates",
+      "items": [
+        "cubrid-pr-create persists Korean drafts in my-cubrid-docs before GitHub writes",
+        "cubrid-pr-merge is user-invoked only; lints squash messages and cleans up"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Ownership-Aware Sync",
+      "items": [
+        "tools/sync_skills.py stages via skills@1.7.0 and tracks state.json ownership",
+        "Skips pruning on conflict (exit 2) and backs up removed skills for --restore"
+      ]
+    }
+  ]
+}

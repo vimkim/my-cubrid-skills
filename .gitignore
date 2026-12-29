@@ -1,3 +1,6 @@
 .omc/
 __pycache__/
 *.py[cod]
+assets/readme/source/*.finalize*.json
+assets/readme/source/*.delivery.json
+.archify/
